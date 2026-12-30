@@ -1,0 +1,102 @@
+import logging
+import os
+
+from flask import Flask, jsonify
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
+
+from config import CONFIG_BY_NAME
+from app.extensions import cors, db, migrate
+from app.routes import companies_bp, health_bp, llps_bp, stats_bp, validation_bp
+from app.schemas.response import build_error_response
+
+
+def create_app(config_name: str | None = None) -> Flask:
+    """Flask application factory for the CIN & LLPIN Checker API."""
+    env_name = config_name or os.getenv("FLASK_ENV", "development")
+    config_cls = CONFIG_BY_NAME.get(env_name, CONFIG_BY_NAME["development"])
+
+    app = Flask(__name__)
+    app.config.from_object(config_cls)
+
+    _configure_logging(app)
+
+    # Initialize extensions
+    db.init_app(app)
+    migrate.init_app(app, db)
+    cors.init_app(
+        app,
+        resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
+        methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
+
+    # Register blueprints
+    app.register_blueprint(health_bp)
+    app.register_blueprint(validation_bp)
+    app.register_blueprint(companies_bp)
+    app.register_blueprint(llps_bp)
+    app.register_blueprint(stats_bp)
+
+    _register_error_handlers(app)
+
+    return app
+
+
+def _configure_logging(app: Flask) -> None:
+    level_name = app.config.get("LOG_LEVEL", "INFO")
+    level = getattr(logging, level_name, logging.INFO)
+    app.logger.setLevel(level)
+    if not app.logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(
+            logging.Formatter("[%(asctime)s] %(levelname)s in %(module)s: %(message)s")
+        )
+        app.logger.addHandler(handler)
+
+
+def _register_error_handlers(app: Flask) -> None:
+    @app.errorhandler(RequestEntityTooLarge)
+    def handle_payload_too_large(_err):
+        payload, status = build_error_response(
+            "PAYLOAD_TOO_LARGE",
+            "Request payload exceeds the maximum allowed size.",
+            413,
+        )
+        return jsonify(payload), status
+
+    @app.errorhandler(404)
+    def handle_not_found(_err):
+        payload, status = build_error_response(
+            "NOT_FOUND",
+            "The requested API resource was not found.",
+            404,
+        )
+        return jsonify(payload), status
+
+    @app.errorhandler(405)
+    def handle_method_not_allowed(_err):
+        payload, status = build_error_response(
+            "METHOD_NOT_ALLOWED",
+            "The HTTP method is not allowed for this endpoint.",
+            405,
+        )
+        return jsonify(payload), status
+
+    @app.errorhandler(HTTPException)
+    def handle_http_exception(err: HTTPException):
+        payload, status = build_error_response(
+            "HTTP_ERROR",
+            err.description or "An HTTP error occurred.",
+            err.code or 400,
+        )
+        return jsonify(payload), status
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(err: Exception):
+        app.logger.exception("Unhandled internal error: %s", type(err).__name__)
+        payload, status = build_error_response(
+            "INTERNAL_SERVER_ERROR",
+            "An unexpected server error occurred.",
+            500,
+        )
+        return jsonify(payload), status
