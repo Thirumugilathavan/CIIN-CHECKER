@@ -14,8 +14,8 @@ import {
 } from '../utils/validators';
 import { getVerificationMeta } from '../utils/verificationStatus';
 
-const CIN_CHUNK_SIZE = 5;
-const LLPIN_CHUNK_SIZE = 50;
+const CIN_CHUNK_SIZE = 15;
+const LLPIN_CHUNK_SIZE = 100;
 
 function chunkArray(arr, size) {
   const chunks = [];
@@ -37,6 +37,7 @@ export function useVerification() {
   const [bulkResults, setBulkResults] = useState([]);
 
   const abortRef = useRef(null);
+  const requestIdRef = useRef(0);
 
   const detection = useMemo(() => summarizeDetectedInput(inputText), [inputText]);
 
@@ -86,6 +87,7 @@ export function useVerification() {
   }, [bulkResults]);
 
   const cancelActive = useCallback(() => {
+    requestIdRef.current += 1;
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -156,6 +158,7 @@ export function useVerification() {
         }
 
         cancelActive();
+        const requestId = ++requestIdRef.current;
         const controller = new AbortController();
         abortRef.current = controller;
 
@@ -172,9 +175,10 @@ export function useVerification() {
             localCheck.identifier_type === 'CIN'
               ? await verifyCinLive(localCheck.normalized_identifier, { signal: controller.signal })
               : await verifyLlpin(localCheck.normalized_identifier, { signal: controller.signal });
+          if (requestIdRef.current !== requestId) return;
           setSingleResult(data);
         } catch (err) {
-          if (err.cancelled) {
+          if (err.cancelled || requestIdRef.current !== requestId) {
             return;
           }
           if (err.payload && typeof err.payload === 'object' && 'validation_status' in err.payload) {
@@ -193,7 +197,7 @@ export function useVerification() {
             );
           }
         } finally {
-          if (abortRef.current === controller) {
+          if (abortRef.current === controller && requestIdRef.current === requestId) {
             abortRef.current = null;
             setLoading(false);
           }
@@ -203,6 +207,7 @@ export function useVerification() {
 
       // Multi-identifier smart bulk route (mixed CINs, LLPINs, duplicates, and invalids)
       cancelActive();
+      const requestId = ++requestIdRef.current;
       const controller = new AbortController();
       abortRef.current = controller;
 
@@ -286,19 +291,20 @@ export function useVerification() {
 
       try {
         for (const chunk of allChunks) {
-          if (controller.signal.aborted) {
+          if (controller.signal.aborted || requestIdRef.current !== requestId) {
             return;
           }
 
           try {
             const response = await verifyBulkIdentifiers(chunk, { signal: controller.signal });
+            if (requestIdRef.current !== requestId) return;
             for (const item of response.results || []) {
               const key =
                 item.normalized_identifier || String(item.original_input || '').trim().toUpperCase();
               serverResultsByKey.set(key, item);
             }
           } catch (err) {
-            if (err.cancelled) {
+            if (err.cancelled || requestIdRef.current !== requestId) {
               return;
             }
             for (const key of chunk) {
@@ -318,6 +324,7 @@ export function useVerification() {
             }
           }
 
+          if (requestIdRef.current !== requestId) return;
           completedChunks += 1;
           processedUnique += chunk.length;
           setProgress({
@@ -330,7 +337,7 @@ export function useVerification() {
           setBulkResults(buildCurrentRows());
         }
       } finally {
-        if (abortRef.current === controller) {
+        if (abortRef.current === controller && requestIdRef.current === requestId) {
           abortRef.current = null;
           setLoading(false);
         }

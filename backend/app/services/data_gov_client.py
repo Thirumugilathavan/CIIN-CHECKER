@@ -14,6 +14,7 @@ from typing import Any
 
 from flask import current_app
 import requests
+from requests.adapters import HTTPAdapter
 
 DEFAULT_USER_AGENT = "CIN-LLPIN-Checker/1.0"
 DATA_COVERAGE_NOTE = (
@@ -21,8 +22,23 @@ DATA_COVERAGE_NOTE = (
     "(alongside periodic dataset refreshes); treat live API responses as official open-data snapshots rather than a real-time MCA registry."
 )
 
+_DEFAULT_REQUESTS_GET = requests.get
 _throttle_lock = threading.Lock()
-_last_request_at = 0.0
+_next_request_at = 0.0
+_session_lock = threading.Lock()
+_http_session: requests.Session | None = None
+
+
+def _get_http_session() -> requests.Session:
+    global _http_session
+    with _session_lock:
+        if _http_session is None:
+            session = requests.Session()
+            adapter = HTTPAdapter(pool_connections=12, pool_maxsize=12)
+            session.mount("https://", adapter)
+            session.mount("http://", adapter)
+            _http_session = session
+        return _http_session
 
 
 class DataGovApiError(Exception):
@@ -50,15 +66,16 @@ def sanitize_secret(text: str, secret: str | None) -> str:
 
 
 def _apply_rate_throttle(min_interval: float) -> None:
-    global _last_request_at
+    global _next_request_at
     if min_interval <= 0:
         return
     with _throttle_lock:
         now = time.monotonic()
-        wait_for = (_last_request_at + min_interval) - now
-        if wait_for > 0:
-            time.sleep(min(wait_for, 2.0))
-        _last_request_at = time.monotonic()
+        scheduled = max(now, _next_request_at)
+        wait_for = min(scheduled - now, 2.0)
+        _next_request_at = min(scheduled, now + 2.0) + min_interval
+    if wait_for > 0:
+        time.sleep(wait_for)
 
 
 def _request_data_gov(
@@ -95,7 +112,12 @@ def _request_data_gov(
         _apply_rate_throttle(min_interval)
         t0 = time.monotonic()
         try:
-            response = requests.get(
+            http_get = (
+                _get_http_session().get
+                if requests.get is _DEFAULT_REQUESTS_GET
+                else requests.get
+            )
+            response = http_get(
                 base_url,
                 params=params,
                 headers=headers,

@@ -1,0 +1,374 @@
+{
+  "version": 1,
+  "description": "Single authoritative MCA CIN & LLPIN validation rules shared cleanly across backend (Python) and frontend (JS). Edit this root file and run scripts/sync_validation_rules.py.",
+  "cin": {
+    "length": 21,
+    "min_incorporation_year": 1850,
+    "listing_indicators": {
+      "L": "Listed (encoded in CIN)",
+      "U": "Unlisted (encoded in CIN)"
+    },
+    "state_codes": {
+      "AN": {
+        "state_name": "Andaman and Nicobar Islands",
+        "roc_jurisdiction": "Union Territory (ROC Chennai / Port Blair)",
+        "is_legacy": false,
+        "note": null
+      },
+      "AP": {
+        "state_name": "Andhra Pradesh",
+        "roc_jurisdiction": "ROC Vijayawada / Hyderabad",
+        "is_legacy": false,
+        "note": null
+      },
+      "AR": {
+        "state_name": "Arunachal Pradesh",
+        "roc_jurisdiction": "ROC Guwahati / Shillong",
+        "is_legacy": false,
+        "note": null
+      },
+      "AS": {
+        "state_name": "Assam",
+        "roc_jurisdiction": "ROC Guwahati",
+        "is_legacy": false,
+        "note": null
+      },
+      "BR": {
+        "state_name": "Bihar",
+        "roc_jurisdiction": "ROC Patna",
+        "is_legacy": false,
+        "note": null
+      },
+      "CH": {
+        "state_name": "Chandigarh",
+        "roc_jurisdiction": "ROC Chandigarh",
+        "is_legacy": false,
+        "note": null
+      },
+      "CT": {
+        "state_name": "Chhattisgarh",
+        "roc_jurisdiction": "ROC Bilaspur",
+        "is_legacy": false,
+        "note": null
+      },
+      "DD": {
+        "state_name": "Daman and Diu",
+        "roc_jurisdiction": "ROC Ahmedabad (Merged UT: Dadra & Nagar Haveli and Daman & Diu)",
+        "is_legacy": true,
+        "note": "Legacy UT code retained on pre-2020 registrations after merger with Dadra & Nagar Haveli."
+      },
+      "DL": {
+        "state_name": "Delhi",
+        "roc_jurisdiction": "ROC Delhi",
+        "is_legacy": false,
+        "note": null
+      },
+      "DN": {
+        "state_name": "Dadra and Nagar Haveli and Daman and Diu",
+        "roc_jurisdiction": "ROC Ahmedabad",
+        "is_legacy": false,
+        "note": null
+      },
+      "GA": {
+        "state_name": "Goa",
+        "roc_jurisdiction": "ROC Goa",
+        "is_legacy": false,
+        "note": null
+      },
+      "GJ": {
+        "state_name": "Gujarat",
+        "roc_jurisdiction": "ROC Ahmedabad",
+        "is_legacy": false,
+        "note": null
+      },
+      "HP": {
+        "state_name": "Himachal Pradesh",
+        "roc_jurisdiction": "ROC Himachal Pradesh (Shimla / Chandigarh)",
+        "is_legacy": false,
+        "note": null
+      },
+      "HR": {
+        "state_name": "Haryana",
+        "roc_jurisdiction": "ROC Delhi & Haryana",
+        "is_legacy": false,
+        "note": null
+      },
+      "JH": {
+        "state_name": "Jharkhand",
+        "roc_jurisdiction": "ROC Ranchi",
+        "is_legacy": false,
+        "note": null
+      },
+      "JK": {
+        "state_name": "Jammu and Kashmir",
+        "roc_jurisdiction": "ROC Jammu",
+        "is_legacy": false,
+        "note": null
+      },
+      "KA": {
+        "state_name": "Karnataka",
+        "roc_jurisdiction": "ROC Bengaluru",
+        "is_legacy": false,
+        "note": null
+      },
+      "KL": {
+        "state_name": "Kerala",
+        "roc_jurisdiction": "ROC Ernakulam",
+        "is_legacy": false,
+        "note": null
+      },
+      "LA": {
+        "state_name": "Ladakh",
+        "roc_jurisdiction": "ROC Jammu / Ladakh UT",
+        "is_legacy": false,
+        "note": null
+      },
+      "LD": {
+        "state_name": "Lakshadweep",
+        "roc_jurisdiction": "ROC Ernakulam",
+        "is_legacy": false,
+        "note": null
+      },
+      "MH": {
+        "state_name": "Maharashtra",
+        "roc_jurisdiction": "ROC Mumbai / ROC Pune",
+        "is_legacy": false,
+        "note": null
+      },
+      "ML": {
+        "state_name": "Meghalaya",
+        "roc_jurisdiction": "ROC Shillong",
+        "is_legacy": false,
+        "note": null
+      },
+      "MN": {
+        "state_name": "Manipur",
+        "roc_jurisdiction": "ROC Guwahati / Shillong",
+        "is_legacy": false,
+        "note": null
+      },
+      "MP": {
+        "state_name": "Madhya Pradesh",
+        "roc_jurisdiction": "ROC Gwalior",
+        "is_legacy": false,
+        "note": null
+      },
+      "MZ": {
+        "state_name": "Mizoram",
+        "roc_jurisdiction": "ROC Guwahati / Shillong",
+        "is_legacy": false,
+        "note": null
+      },
+      "NL": {
+        "state_name": "Nagaland",
+        "roc_jurisdiction": "ROC Guwahati / Shillong",
+        "is_legacy": false,
+        "note": null
+      },
+      "OD": {
+        "state_name": "Odisha",
+        "roc_jurisdiction": "ROC Cuttack",
+        "is_legacy": false,
+        "note": null
+      },
+      "OR": {
+        "state_name": "Odisha (formerly Orissa)",
+        "roc_jurisdiction": "ROC Cuttack",
+        "is_legacy": true,
+        "note": "Historical MCA state code used prior to transition to OD."
+      },
+      "PB": {
+        "state_name": "Punjab",
+        "roc_jurisdiction": "ROC Chandigarh",
+        "is_legacy": false,
+        "note": null
+      },
+      "PY": {
+        "state_name": "Puducherry",
+        "roc_jurisdiction": "ROC Puducherry",
+        "is_legacy": false,
+        "note": null
+      },
+      "RJ": {
+        "state_name": "Rajasthan",
+        "roc_jurisdiction": "ROC Jaipur",
+        "is_legacy": false,
+        "note": null
+      },
+      "SK": {
+        "state_name": "Sikkim",
+        "roc_jurisdiction": "Sikkim / ROC Gangtok",
+        "is_legacy": false,
+        "note": null
+      },
+      "TG": {
+        "state_name": "Telangana",
+        "roc_jurisdiction": "ROC Hyderabad",
+        "is_legacy": true,
+        "note": "Transitional/regional Telangana code; TS is standard in MCA CINs."
+      },
+      "TN": {
+        "state_name": "Tamil Nadu",
+        "roc_jurisdiction": "ROC Chennai / ROC Coimbatore",
+        "is_legacy": false,
+        "note": null
+      },
+      "TR": {
+        "state_name": "Tripura",
+        "roc_jurisdiction": "ROC Guwahati / Shillong",
+        "is_legacy": false,
+        "note": null
+      },
+      "TS": {
+        "state_name": "Telangana",
+        "roc_jurisdiction": "ROC Hyderabad",
+        "is_legacy": false,
+        "note": null
+      },
+      "UP": {
+        "state_name": "Uttar Pradesh",
+        "roc_jurisdiction": "ROC Kanpur",
+        "is_legacy": false,
+        "note": null
+      },
+      "UR": {
+        "state_name": "Uttarakhand (formerly Uttaranchal)",
+        "roc_jurisdiction": "ROC Uttarakhand (Dehradun)",
+        "is_legacy": true,
+        "note": "Historical code issued under Uttaranchal; newer registrations use UT."
+      },
+      "UT": {
+        "state_name": "Uttarakhand",
+        "roc_jurisdiction": "ROC Uttarakhand (Dehradun)",
+        "is_legacy": false,
+        "note": null
+      },
+      "WB": {
+        "state_name": "West Bengal",
+        "roc_jurisdiction": "ROC Kolkata",
+        "is_legacy": false,
+        "note": null
+      }
+    },
+    "lookalike_state_hints": {
+      "CG": "MCA CINs use 'CT' (not 'CG') for Chhattisgarh.",
+      "UK": "MCA CINs use 'UT' (or legacy 'UR', not 'UK') for Uttarakhand.",
+      "BH": "MCA CINs use 'BR' (not 'BH') for Bihar.",
+      "ME": "MCA CINs typically use 'ML' (not 'ME') for Meghalaya.",
+      "MI": "MCA CINs typically use 'MZ' (not 'MI') for Mizoram."
+    },
+    "company_types": {
+      "PLC": {
+        "description": "Public Limited Company (limited by shares)",
+        "category_group": "Public",
+        "note": null
+      },
+      "PTC": {
+        "description": "Private Limited Company (limited by shares)",
+        "category_group": "Private",
+        "note": null
+      },
+      "OPC": {
+        "description": "One Person Company",
+        "category_group": "Private (Single-member)",
+        "note": null
+      },
+      "GOI": {
+        "description": "Government of India Company (Central Government enterprise)",
+        "category_group": "Government",
+        "note": null
+      },
+      "SGC": {
+        "description": "State Government Company",
+        "category_group": "Government",
+        "note": null
+      },
+      "FTC": {
+        "description": "Subsidiary of a Foreign Company (incorporated in India as private company)",
+        "category_group": "Foreign Subsidiary",
+        "note": null
+      },
+      "NPL": {
+        "description": "Not-for-Profit License Company (Section 8 / former Section 25 company)",
+        "category_group": "Non-Profit",
+        "note": null
+      },
+      "GAP": {
+        "description": "General Association Public (public company limited by guarantee)",
+        "category_group": "Guarantee / Association",
+        "note": null
+      },
+      "GAT": {
+        "description": "General Association Private (private company limited by guarantee)",
+        "category_group": "Guarantee / Association",
+        "note": null
+      },
+      "ULL": {
+        "description": "Public Company with Unlimited Liability",
+        "category_group": "Unlimited Liability",
+        "note": null
+      },
+      "ULT": {
+        "description": "Private Company with Unlimited Liability",
+        "category_group": "Unlimited Liability",
+        "note": null
+      },
+      "FLC": {
+        "description": "Financial Lease Company (Public) / Foreign-linked public classification",
+        "category_group": "Specialized Public",
+        "note": "Secondary compliance sources vary slightly on FLC wording; verify entity class via MCA master data."
+      }
+    },
+    "nic_divisions": {
+      "01": "Crop and animal production, hunting and related service activities",
+      "02": "Forestry and logging",
+      "03": "Fishing and aquaculture (NIC-2008)",
+      "05": "Mining of coal and lignite (NIC-2008) / Fishing (NIC-2004)",
+      "10": "Manufacture of food products (NIC-2008) / Mining of coal & lignite (NIC-2004)",
+      "13": "Manufacture of textiles (NIC-2008)",
+      "14": "Manufacture of wearing apparel (NIC-2008)",
+      "15": "Manufacture of leather (NIC-2008) / Food & beverages (NIC-2004)",
+      "17": "Manufacture of textiles (NIC-2004) / Paper and paper products (NIC-2008)",
+      "20": "Manufacture of chemicals and chemical products (NIC-2008)",
+      "21": "Manufacture of pharmaceuticals, medicinal chemical & botanical products (NIC-2008)",
+      "24": "Manufacture of basic metals (NIC-2008) / Chemicals (NIC-2004)",
+      "29": "Manufacture of motor vehicles, trailers and semi-trailers (NIC-2008)",
+      "35": "Electricity, gas, steam and air conditioning supply (NIC-2008)",
+      "41": "Construction of buildings (NIC-2008)",
+      "45": "Sale, maintenance and repair of motor vehicles and motorcycles",
+      "46": "Wholesale trade, except of motor vehicles and motorcycles (NIC-2008)",
+      "47": "Retail trade, except of motor vehicles and motorcycles (NIC-2008)",
+      "55": "Accommodation (NIC-2008) / Hotels and restaurants (NIC-2004)",
+      "61": "Telecommunications (NIC-2008)",
+      "62": "Computer programming, consultancy and related activities (NIC-2008)",
+      "63": "Information service activities (NIC-2008)",
+      "64": "Financial service activities, except insurance and pension funding (NIC-2008)",
+      "65": "Financial intermediation (NIC-2004) / Insurance & pension funding (NIC-2008)",
+      "66": "Activities auxiliary to financial service and insurance activities (NIC-2008)",
+      "68": "Real estate activities (NIC-2008)",
+      "69": "Legal and accounting activities (NIC-2008)",
+      "70": "Activities of head offices; management consultancy activities (NIC-2008)",
+      "71": "Architectural and engineering activities; technical testing (NIC-2008)",
+      "72": "Computer and related activities (NIC-2004) / Scientific R&D (NIC-2008)",
+      "73": "Advertising and market research (NIC-2008)",
+      "74": "Other business activities (NIC-2004) / Other professional & technical activities (NIC-2008)",
+      "85": "Education (NIC-2008)",
+      "86": "Human health activities (NIC-2008)"
+    },
+    "verified_nic_subclasses": {
+      "17110": "Preparation and spinning of textile fibres (NIC-2004)",
+      "62011": "Writing, modifying, testing of computer program for client needs (NIC-2008)",
+      "62013": "Providing software support and maintenance (NIC-2008)",
+      "62099": "Other information technology and computer service activities n.e.c. (NIC-2008)",
+      "72200": "Software publishing, consultancy and supply (NIC-2004)",
+      "72900": "Other computer related activities (NIC-2004)",
+      "74999": "Other business activities n.e.c. (NIC-2004)"
+    }
+  },
+  "llpin": {
+    "canonical_pattern": "^([A-Z]{3})-([0-9]{4})$",
+    "optional_separator_pattern": "^([A-Z]{3})[\\s\\-\\u2013\\u2014]?([0-9]{4})$",
+    "prefix_length": 3,
+    "suffix_length": 4
+  }
+}

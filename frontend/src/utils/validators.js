@@ -1,76 +1,32 @@
 /**
  * Client-side Indian CIN & LLPIN validation, normalization, and smart multi-identifier parser.
- * Mirrors MCA format specifications so empty/malformed inputs are caught before any API request,
+ * Consumes synchronized rules from ./validation_rules.json (kept identical to backend/app/utils/validation_rules.json
+ * via scripts/sync_validation_rules.py) so empty/malformed inputs are caught identically before any API call,
  * while unknown 3-letter company category codes remain structurally valid with a clear note.
  */
 
-const MIN_INCORPORATION_YEAR = 1850;
+import validationRules from './validation_rules.json';
 
-export const STATE_CODE_MAP = {
-  AN: { name: 'Andaman and Nicobar Islands', roc: 'ROC Chennai / Port Blair' },
-  AP: { name: 'Andhra Pradesh', roc: 'ROC Vijayawada / Hyderabad' },
-  AR: { name: 'Arunachal Pradesh', roc: 'ROC Guwahati / Shillong' },
-  AS: { name: 'Assam', roc: 'ROC Guwahati' },
-  BR: { name: 'Bihar', roc: 'ROC Patna' },
-  CH: { name: 'Chandigarh', roc: 'ROC Chandigarh' },
-  CT: { name: 'Chhattisgarh', roc: 'ROC Bilaspur' },
-  DD: { name: 'Daman and Diu (Merged UT)', roc: 'ROC Ahmedabad', legacy: true },
-  DL: { name: 'Delhi', roc: 'ROC Delhi' },
-  DN: { name: 'Dadra & Nagar Haveli and Daman & Diu', roc: 'ROC Ahmedabad' },
-  GA: { name: 'Goa', roc: 'ROC Goa' },
-  GJ: { name: 'Gujarat', roc: 'ROC Ahmedabad' },
-  HP: { name: 'Himachal Pradesh', roc: 'ROC Himachal Pradesh (Shimla)' },
-  HR: { name: 'Haryana', roc: 'ROC Delhi & Haryana' },
-  JH: { name: 'Jharkhand', roc: 'ROC Ranchi' },
-  JK: { name: 'Jammu and Kashmir', roc: 'ROC Jammu' },
-  KA: { name: 'Karnataka', roc: 'ROC Bengaluru' },
-  KL: { name: 'Kerala', roc: 'ROC Ernakulam' },
-  LA: { name: 'Ladakh', roc: 'ROC Jammu / Ladakh UT' },
-  LD: { name: 'Lakshadweep', roc: 'ROC Ernakulam' },
-  MH: { name: 'Maharashtra', roc: 'ROC Mumbai / ROC Pune' },
-  ML: { name: 'Meghalaya', roc: 'ROC Shillong' },
-  MN: { name: 'Manipur', roc: 'ROC Guwahati / Shillong' },
-  MP: { name: 'Madhya Pradesh', roc: 'ROC Gwalior' },
-  MZ: { name: 'Mizoram', roc: 'ROC Guwahati / Shillong' },
-  NL: { name: 'Nagaland', roc: 'ROC Guwahati / Shillong' },
-  OD: { name: 'Odisha', roc: 'ROC Cuttack' },
-  OR: { name: 'Odisha (Legacy Code)', roc: 'ROC Cuttack', legacy: true },
-  PB: { name: 'Punjab', roc: 'ROC Chandigarh' },
-  PY: { name: 'Puducherry', roc: 'ROC Puducherry' },
-  RJ: { name: 'Rajasthan', roc: 'ROC Jaipur' },
-  SK: { name: 'Sikkim', roc: 'ROC Gangtok' },
-  TG: { name: 'Telangana (Legacy/Regional Code)', roc: 'ROC Hyderabad', legacy: true },
-  TN: { name: 'Tamil Nadu', roc: 'ROC Chennai / ROC Coimbatore' },
-  TR: { name: 'Tripura', roc: 'ROC Guwahati / Shillong' },
-  TS: { name: 'Telangana', roc: 'ROC Hyderabad' },
-  UP: { name: 'Uttar Pradesh', roc: 'ROC Kanpur' },
-  UR: { name: 'Uttarakhand (Legacy Code)', roc: 'ROC Dehradun', legacy: true },
-  UT: { name: 'Uttarakhand', roc: 'ROC Dehradun' },
-  WB: { name: 'West Bengal', roc: 'ROC Kolkata' },
-};
+const CIN_SPEC = validationRules.cin;
+const CIN_LENGTH = CIN_SPEC.length;
+const MIN_INCORPORATION_YEAR = CIN_SPEC.min_incorporation_year;
 
-const LOOKALIKE_STATE_HINTS = {
-  CG: "MCA CINs use 'CT' (not 'CG') for Chhattisgarh.",
-  UK: "MCA CINs use 'UT' (or legacy 'UR', not 'UK') for Uttarakhand.",
-  BH: "MCA CINs use 'BR' (not 'BH') for Bihar.",
-  ME: "MCA CINs typically use 'ML' (not 'ME') for Meghalaya.",
-  MI: "MCA CINs typically use 'MZ' (not 'MI') for Mizoram.",
-};
+export const STATE_CODE_MAP = Object.fromEntries(
+  Object.entries(CIN_SPEC.state_codes).map(([code, info]) => [
+    code,
+    {
+      name: info.state_name,
+      roc: info.roc_jurisdiction,
+      legacy: Boolean(info.is_legacy),
+    },
+  ])
+);
 
-export const COMPANY_TYPE_MAP = {
-  PTC: 'Private Limited Company',
-  PLC: 'Public Limited Company',
-  OPC: 'One Person Company (Private)',
-  NPL: 'Section 8 / Not-for-Profit Company',
-  GOI: 'Government of India Company',
-  SGC: 'State Government Company',
-  FTC: 'Foreign Company (Subsidiary / Place of Business)',
-  GAP: 'General Association Public / Guarantee Public Company',
-  GAT: 'General Association Private / Guarantee Private Company',
-  ULL: 'Public Unlimited Company',
-  ULT: 'Private Unlimited Company',
-  FLC: 'Financial Lease / Foreign Company Classification',
-};
+const LOOKALIKE_STATE_HINTS = CIN_SPEC.lookalike_state_hints;
+
+export const COMPANY_TYPE_MAP = Object.fromEntries(
+  Object.entries(CIN_SPEC.company_types).map(([code, info]) => [code, info.description])
+);
 
 /**
  * Validate CIN structure locally using MCA 21-character format rules.
@@ -106,11 +62,15 @@ export function validateCinLocal(rawInput) {
     });
   }
 
-  if (normalized.length !== 21) {
+  if (normalized.length !== CIN_LENGTH) {
+    const remediation =
+      normalized.length > CIN_LENGTH && normalized.length % CIN_LENGTH === 0
+        ? 'Multiple 21-character CINs appear joined without a separator. Separate entries with newlines, commas, or spaces.'
+        : 'Expected format: [L/U][5 digits][2-letter State][4-digit Year][3-letter Type][6 digits] (e.g., L17110MH1973PLC019786).';
     errors.push({
       field: 'Length',
-      reason: `CIN must be exactly 21 characters long (entered ${normalized.length}).`,
-      remediation: 'Expected format: [L/U][5 digits][2-letter State][4-digit Year][3-letter Type][6 digits] (e.g., L17110MH1973PLC019786).',
+      reason: `CIN must be exactly ${CIN_LENGTH} characters long (entered ${normalized.length}).`,
+      remediation,
     });
     return {
       original_input: raw,
@@ -347,11 +307,23 @@ export function validateAnyIdentifierLocal(rawInput) {
     };
   }
 
-  // LLPIN signature: short token with separator (e.g. AAA-1234) or compact AAA1234 / AA-1234
+  // Valid domestic MCA LLPIN signature (3 letters + optional separator + 4 digits)
+  if (/^[A-Z]{3}[\s\-–—]?[0-9]{4}$/.test(trimmed)) {
+    return validateLlpinLocal(raw);
+  }
+
+  // Separated near-miss LLPIN candidates must include digits on at least one side
+  // so arbitrary hyphenated words like BAD-CIN or FOO-BAR remain UNKNOWN.
   if (
-    (/^[A-Z0-9]{1,5}[\s\-–—]+[A-Z0-9\-–—]{1,7}$/.test(trimmed) && trimmed.length <= 13) ||
-    /^[A-Z]{2,3}[0-9]{3,5}$/.test(trimmed)
+    trimmed.length <= 13 &&
+    (/^[A-Z0-9]{1,5}[\s\-–—]+(?=[A-Z0-9\-–—]*[0-9])[A-Z0-9\-–—]{1,7}$/.test(trimmed) ||
+      /^[0-9]{1,5}[\s\-–—]+[A-Z]{2,5}$/.test(trimmed))
   ) {
+    return validateLlpinLocal(raw);
+  }
+
+  // Compact unhyphenated near-miss LLPIN (e.g., AA1234, AAA123, AAA12345, 1234AAA)
+  if (/^[A-Z]{2,3}[0-9]{3,5}$/.test(trimmed) || /^[0-9]{4}[A-Z]{2,3}$/.test(trimmed)) {
     return validateLlpinLocal(raw);
   }
 

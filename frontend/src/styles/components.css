@@ -130,6 +130,8 @@
   font-size: 0.87rem;
   line-height: 1.5;
   border: 1px solid transparent;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .alert-box--error {
@@ -250,11 +252,85 @@
   color: var(--text-secondary);
 }
 
-.status-cell-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.3rem;
+.status-cell-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+}
+
+.status-cell-inline--end {
+  justify-content: flex-end;
+}
+
+.status-subnote {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0.16rem 0.48rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.status-subnote--warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border: 1px solid var(--status-warning-border);
+}
+
+.info-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.info-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 15px;
+  height: 15px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.14);
+  color: var(--status-warning);
+  cursor: pointer;
+}
+
+.info-tooltip-bubble {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 230px;
+  white-space: normal;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: var(--brand-navy);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.4;
+  box-shadow: var(--shadow-md);
+  z-index: 40;
+  pointer-events: none;
+}
+
+.info-tooltip-wrap:hover .info-tooltip-bubble,
+.info-tooltip-wrap:focus-within .info-tooltip-bubble {
+  display: block;
+}
+
+.results-scope-note {
+  margin: -0.35rem 0 0.9rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
 }
 
 .entity-id-line {
@@ -442,6 +518,7 @@
   padding: 0.78rem 0.9rem;
   border-bottom: 1px solid var(--border-default);
   vertical-align: middle;
+  overflow-wrap: anywhere;
 }
 
 .results-table th {
@@ -473,6 +550,22 @@
   padding: 1rem;
   background: #ffffff;
   min-width: 0;
+}
+
+.mobile-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.4rem 0.6rem;
+  margin-bottom: 0.45rem;
+}
+
+.mobile-card-id {
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 /* Empty & Loading States */

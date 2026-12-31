@@ -204,9 +204,11 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
         <div className="alert-box alert-box--info" style={{ marginBottom: '1rem' }}>
           <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
           <div>
-            <strong>{meta.detailNote}</strong> The identifier format is valid, however no matching
-            record was returned by {isCin ? 'data.gov.in' : 'the available LLP registry'}. This does
-            not mean the {isCin ? 'company' : 'LLP'} is unregistered on official MCA portals.
+            <strong>{meta.detailNote}</strong> The identifier format is valid, however{' '}
+            {isCin
+              ? 'no matching record was returned by data.gov.in.'
+              : 'no matching record exists in the indexed Tamil Nadu MCA LLP dataset (25,259 records; nationwide LLPs registered in other states are not included).'}
+            {' '}This does not prove the {isCin ? 'company' : 'LLP'} is unregistered on official MCA V3 portals.
           </div>
         </div>
       )}
@@ -410,17 +412,23 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
           <span>
             <strong>Source:</strong>{' '}
             {isLlpin
-              ? 'MCA LLP Master Dataset'
+              ? 'Tamil Nadu MCA LLP Master Dataset (25,259 records)'
               : meta.isFallback
                 ? 'Preserved Snapshot (Offline Fallback — May Be Outdated)'
                 : 'Official data.gov.in RoC Company Master Data'}
           </span>
-          {isCin && (
+          {isCin ? (
             <span>
               {item.api_updated_date
                 ? `Dataset updated: ${formatIsoDate(item.api_updated_date) || item.api_updated_date} · Historical coverage baseline through 3 Nov 2023`
                 : 'Historical coverage baseline noted through 3 Nov 2023; verify official filings on MCA portal'}
             </span>
+          ) : (
+            isLlpin && (
+              <span>
+                Coverage limited to Tamil Nadu ROC filings; verify out-of-state LLPs on MCA V3 portal
+              </span>
+            )
           )}
         </div>
       )}

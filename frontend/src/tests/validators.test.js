@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import validationRules from '../utils/validation_rules.json';
 import {
+  COMPANY_TYPE_MAP,
   parseSmartIdentifiers,
+  STATE_CODE_MAP,
   summarizeDetectedInput,
   validateAnyIdentifierLocal,
   validateCinLocal,
@@ -119,5 +122,34 @@ describe('summarizeDetectedInput', () => {
     expect(
       summarizeDetectedInput('L17110MH1973PLC019786, AAY-4691, BAD-1').summaryLabel
     ).toBe('3 identifiers detected: 1 CIN, 1 LLPIN, and 1 invalid');
+  });
+
+  it('loads shared validation_rules.json and prevents classifying BAD-CIN or arbitrary hyphenated words as LLPIN', () => {
+    expect(Object.keys(STATE_CODE_MAP)).toHaveLength(
+      Object.keys(validationRules.cin.state_codes).length
+    );
+    expect(Object.keys(COMPANY_TYPE_MAP)).toHaveLength(
+      Object.keys(validationRules.cin.company_types).length
+    );
+
+    for (const generic of ['BAD-CIN', 'FOO-BAR', 'HELLO-WORLD', 'NOT-A-CIN']) {
+      const res = validateAnyIdentifierLocal(generic);
+      expect(res.identifier_type).toBe('UNKNOWN');
+      expect(res.format_valid).toBe(false);
+    }
+
+    for (const malformedLlp of ['AA-1234', 'AAA-123', '123-ABCD', 'A1A-1234', 'AAA-12A4', 'AAA--1234']) {
+      const res = validateAnyIdentifierLocal(malformedLlp);
+      expect(res.identifier_type).toBe('LLPIN');
+      expect(res.format_valid).toBe(false);
+    }
+
+    expect(validateAnyIdentifierLocal('AAY-4691').format_valid).toBe(true);
+    expect(validateAnyIdentifierLocal('AAA-0037').format_valid).toBe(true);
+    expect(validateAnyIdentifierLocal('ZZZ-9999').format_valid).toBe(true);
+
+    const doubledCin = validateCinLocal('L17110MH1973PLC019786L22210MH1995PLC084781');
+    expect(doubledCin.format_valid).toBe(false);
+    expect(doubledCin.errors[0].remediation).toMatch(/without a separator/i);
   });
 });

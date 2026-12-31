@@ -46,7 +46,7 @@ export default function BulkResultsPanel({ results, summary }) {
   };
 
   return (
-    <div style={{ display: 'grid', gap: '1.15rem' }}>
+    <div className="bulk-results-stack">
       {/* 5-Metric Summary Bar */}
       <section aria-label="Bulk verification summary" className="bulk-summary-grid">
         <div className="stat-card">
@@ -148,6 +148,11 @@ export default function BulkResultsPanel({ results, summary }) {
           </div>
         </div>
 
+        <p className="results-scope-note">
+          Coverage: CINs check <code className="mono">data.gov.in</code> live (baseline through 3 Nov 2023);
+          LLPINs search 25,259 indexed Tamil Nadu MCA LLP records.
+        </p>
+
         {filteredResults.length === 0 ? (
           <div className="empty-state">
             No submitted identifiers match your current search or filter.
@@ -203,7 +208,7 @@ export default function BulkResultsPanel({ results, summary }) {
                             )}
                           </td>
                           <td>
-                            <div className="status-cell-stack">
+                            <div className="status-cell-inline">
                               <span className={`badge ${meta.badgeClass}`}>
                                 {meta.code === 'RECORD_FOUND' || meta.code === 'NAME_UNAVAILABLE' ? (
                                   meta.isFallback ? (
@@ -219,7 +224,24 @@ export default function BulkResultsPanel({ results, summary }) {
                                 {meta.badgeLabel}
                               </span>
                               {meta.secondaryLabel && (
-                                <span className="badge badge--warning">{meta.secondaryLabel}</span>
+                                <span className="status-subnote status-subnote--warning">
+                                  <span>{meta.secondaryLabel}</span>
+                                  {meta.entityNameMissing && (
+                                    <span className="info-tooltip-wrap">
+                                      <button
+                                        type="button"
+                                        className="info-tooltip-trigger"
+                                        aria-label="Why is the entity name unavailable?"
+                                        title="Record exists in the MCA LLP dataset, but its name field is null or empty in the source data."
+                                      >
+                                        <Info size={11} aria-hidden="true" />
+                                      </button>
+                                      <span role="tooltip" className="info-tooltip-bubble">
+                                        Record matched in the MCA dataset, but the source name field is null/blank.
+                                      </span>
+                                    </span>
+                                  )}
+                                </span>
                               )}
                             </div>
                           </td>
@@ -268,17 +290,9 @@ export default function BulkResultsPanel({ results, summary }) {
 
                 return (
                   <article key={rowKey} className="mobile-result-card">
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '0.5rem',
-                        marginBottom: '0.45rem',
-                      }}
-                    >
+                    <div className="mobile-card-head">
                       <div style={{ minWidth: 0 }}>
-                        <div className="mono" style={{ fontWeight: 700, wordBreak: 'break-all' }}>
+                        <div className="mono mobile-card-id">
                           {item.normalized_identifier || item.original_input.trim()}
                         </div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -286,10 +300,12 @@ export default function BulkResultsPanel({ results, summary }) {
                           {item.isDuplicate ? ` · Duplicate (${item.duplicateCount}×)` : ''}
                         </div>
                       </div>
-                      <div className="status-cell-stack" style={{ alignItems: 'flex-end' }}>
+                      <div className="status-cell-inline status-cell-inline--end">
                         <span className={`badge ${meta.badgeClass}`}>{meta.badgeLabel}</span>
                         {meta.secondaryLabel && (
-                          <span className="badge badge--warning">{meta.secondaryLabel}</span>
+                          <span className="status-subnote status-subnote--warning">
+                            {meta.secondaryLabel}
+                          </span>
                         )}
                       </div>
                     </div>

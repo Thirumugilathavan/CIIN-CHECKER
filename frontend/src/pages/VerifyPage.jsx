@@ -240,8 +240,9 @@ export default function VerifyPage({ verification }) {
               </div>
               <h3>LLP Identification (LLPIN)</h3>
               <p>
-                Automatically accepts hyphenated or compact 7-character LLPINs (such as{' '}
-                <code className="mono">AAA-1234</code>) and returns LLP registration details.
+                Accepts hyphenated or compact 7-character LLPINs (such as{' '}
+                <code className="mono">AAA-1234</code>) and checks the indexed{' '}
+                <strong>25,259 Tamil Nadu MCA LLP</strong> records.
               </p>
             </div>
 

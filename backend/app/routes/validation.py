@@ -3,7 +3,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.schemas.response import build_error_response, build_validation_item_response
 from app.services.identifier_service import validate_single_identifier
-from app.services.lookup_service import bulk_lookup_records
+from app.services.lookup_service import LLP_COVERAGE_NOTE, bulk_lookup_records
 
 validation_bp = Blueprint("validation", __name__, url_prefix="/api/v1")
 
@@ -132,6 +132,7 @@ def bulk_validate():
                     "lookup_source": "LOCAL_POSTGRES_LLP",
                     "is_live_api": False,
                     "is_fallback": False,
+                    "coverage_note": LLP_COVERAGE_NOTE,
                     "message": (
                         "Matching LLP record found in local PostgreSQL MCA LLP dataset."
                         if record is not None

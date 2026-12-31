@@ -14,66 +14,26 @@ Important:
 """
 
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 import re
 
 from app.utils.company_types import get_company_type_info
 from app.utils.state_codes import get_state_hint, get_state_info
 
-CIN_LENGTH = 21
-MIN_INCORPORATION_YEAR = 1850  # Joint Stock Companies Act, 1850 (India)
+_RULES_PATH = Path(__file__).resolve().parent.parent / "utils" / "validation_rules.json"
+with _RULES_PATH.open("r", encoding="utf-8") as _rules_file:
+    _CIN_SPEC = json.load(_rules_file)["cin"]
 
-LISTING_INDICATORS: dict[str, str] = {
-    "L": "Listed (encoded in CIN)",
-    "U": "Unlisted (encoded in CIN)",
-}
+CIN_LENGTH = int(_CIN_SPEC["length"])
+MIN_INCORPORATION_YEAR = int(_CIN_SPEC["min_incorporation_year"])  # Joint Stock Companies Act, 1850 (India)
+
+LISTING_INDICATORS: dict[str, str] = dict(_CIN_SPEC["listing_indicators"])
 
 # Verified 2-digit MoSPI NIC divisions (noting NIC-2004 vs NIC-2008 shifts where applicable)
-NIC_DIVISIONS: dict[str, str] = {
-    "01": "Crop and animal production, hunting and related service activities",
-    "02": "Forestry and logging",
-    "03": "Fishing and aquaculture (NIC-2008)",
-    "05": "Mining of coal and lignite (NIC-2008) / Fishing (NIC-2004)",
-    "10": "Manufacture of food products (NIC-2008) / Mining of coal & lignite (NIC-2004)",
-    "13": "Manufacture of textiles (NIC-2008)",
-    "14": "Manufacture of wearing apparel (NIC-2008)",
-    "15": "Manufacture of leather (NIC-2008) / Food & beverages (NIC-2004)",
-    "17": "Manufacture of textiles (NIC-2004) / Paper and paper products (NIC-2008)",
-    "20": "Manufacture of chemicals and chemical products (NIC-2008)",
-    "21": "Manufacture of pharmaceuticals, medicinal chemical & botanical products (NIC-2008)",
-    "24": "Manufacture of basic metals (NIC-2008) / Chemicals (NIC-2004)",
-    "29": "Manufacture of motor vehicles, trailers and semi-trailers (NIC-2008)",
-    "35": "Electricity, gas, steam and air conditioning supply (NIC-2008)",
-    "41": "Construction of buildings (NIC-2008)",
-    "45": "Sale, maintenance and repair of motor vehicles and motorcycles",
-    "46": "Wholesale trade, except of motor vehicles and motorcycles (NIC-2008)",
-    "47": "Retail trade, except of motor vehicles and motorcycles (NIC-2008)",
-    "55": "Accommodation (NIC-2008) / Hotels and restaurants (NIC-2004)",
-    "61": "Telecommunications (NIC-2008)",
-    "62": "Computer programming, consultancy and related activities (NIC-2008)",
-    "63": "Information service activities (NIC-2008)",
-    "64": "Financial service activities, except insurance and pension funding (NIC-2008)",
-    "65": "Financial intermediation (NIC-2004) / Insurance & pension funding (NIC-2008)",
-    "66": "Activities auxiliary to financial service and insurance activities (NIC-2008)",
-    "68": "Real estate activities (NIC-2008)",
-    "69": "Legal and accounting activities (NIC-2008)",
-    "70": "Activities of head offices; management consultancy activities (NIC-2008)",
-    "71": "Architectural and engineering activities; technical testing (NIC-2008)",
-    "72": "Computer and related activities (NIC-2004) / Scientific R&D (NIC-2008)",
-    "73": "Advertising and market research (NIC-2008)",
-    "74": "Other business activities (NIC-2004) / Other professional & technical activities (NIC-2008)",
-    "85": "Education (NIC-2008)",
-    "86": "Human health activities (NIC-2008)",
-}
+NIC_DIVISIONS: dict[str, str] = dict(_CIN_SPEC["nic_divisions"])
 
-VERIFIED_NIC_SUBCLASSES: dict[str, str] = {
-    "17110": "Preparation and spinning of textile fibres (NIC-2004)",
-    "62011": "Writing, modifying, testing of computer program for client needs (NIC-2008)",
-    "62013": "Providing software support and maintenance (NIC-2008)",
-    "62099": "Other information technology and computer service activities n.e.c. (NIC-2008)",
-    "72200": "Software publishing, consultancy and supply (NIC-2004)",
-    "72900": "Other computer related activities (NIC-2004)",
-    "74999": "Other business activities n.e.c. (NIC-2004)",
-}
+VERIFIED_NIC_SUBCLASSES: dict[str, str] = dict(_CIN_SPEC["verified_nic_subclasses"])
 
 
 def _issue(
@@ -161,12 +121,18 @@ def validate_cin(raw_input: str) -> dict:
         )
 
     if len(normalized) != CIN_LENGTH:
+        remediation = "Verify all 6 CIN segments: [L/U][5 digits][2 letters][4 digits][3 letters][6 digits]."
+        if len(normalized) > CIN_LENGTH and len(normalized) % CIN_LENGTH == 0:
+            remediation = (
+                "Multiple 21-character CINs appear joined without a separator. "
+                "Separate identifiers using newlines, commas, or spaces."
+            )
         errors.append(
             _issue(
                 "CIN_INVALID_LENGTH",
                 "Length",
                 f"CIN must contain exactly 21 characters (found {len(normalized)}).",
-                "Verify all 6 CIN segments: [L/U][5 digits][2 letters][4 digits][3 letters][6 digits].",
+                remediation,
             )
         )
         return {

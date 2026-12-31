@@ -460,4 +460,90 @@ describe('CIN & LLPIN Checker unified verification platform', () => {
     expect(await screen.findAllByText('ENTITY AAA-0016')).not.toHaveLength(0);
     expect(screen.getAllByText('ENTITY AAA-0035').length).toBeGreaterThan(0);
   });
+
+  it('shows accessible tooltip for Name unavailable and Tamil Nadu LLP coverage disclosure', async () => {
+    const user = userEvent.setup();
+    api.verifyBulkIdentifiers.mockResolvedValueOnce({
+      success: true,
+      results: [
+        {
+          original_input: 'AAY-4691',
+          normalized_identifier: 'AAY-4691',
+          identifier_type: 'LLPIN',
+          format_valid: true,
+          database_status: 'FOUND',
+          lookup_source: 'LOCAL_POSTGRES_LLP',
+          record: { llpin: 'AAY-4691', llp_name: null, llp_status: 'Active' },
+          errors: [],
+          warnings: [],
+        },
+        {
+          original_input: 'ZZZ-9999',
+          normalized_identifier: 'ZZZ-9999',
+          identifier_type: 'LLPIN',
+          format_valid: true,
+          database_status: 'NOT_FOUND',
+          lookup_source: 'LOCAL_POSTGRES_LLP',
+          record: null,
+          errors: [],
+          warnings: [],
+        },
+      ],
+    });
+
+    render(<App />);
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.click(input);
+    await user.paste('AAY-4691\nZZZ-9999');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+    expect(
+      await screen.findByRole('button', { name: /Why is the entity name unavailable\?/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/25,259 indexed Tamil Nadu MCA LLP records/i)
+    ).toBeInTheDocument();
+  });
+
+  it('supports Stop cancellation during bulk verification without applying stale responses', async () => {
+    const user = userEvent.setup();
+    let resolvePending;
+    api.verifyBulkIdentifiers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve;
+        })
+    );
+
+    render(<App />);
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.click(input);
+    await user.paste('AAY-4691\nAAA-0037');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+    const stopBtn = await screen.findByRole('button', { name: /Stop/i });
+    await user.click(stopBtn);
+
+    // Resolve late promise after user clicked Stop — state must remain stopped/cancelled cleanly
+    resolvePending({
+      success: true,
+      results: [
+        {
+          original_input: 'AAY-4691',
+          normalized_identifier: 'AAY-4691',
+          identifier_type: 'LLPIN',
+          format_valid: true,
+          database_status: 'FOUND',
+          record: { llpin: 'AAY-4691', llp_name: 'SHOULD NOT OVERWRITE', llp_status: 'Active' },
+          errors: [],
+          warnings: [],
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Verify' })).toBeInTheDocument();
+    });
+    expect(screen.queryByText('SHOULD NOT OVERWRITE')).not.toBeInTheDocument();
+  });
 });

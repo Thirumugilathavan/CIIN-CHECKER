@@ -3,7 +3,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.schemas.response import build_error_response, build_validation_item_response
 from app.services.llpin_validator import validate_llpin
-from app.services.lookup_service import export_llps_csv, list_llps, lookup_llp_by_llpin
+from app.services.lookup_service import (
+    LLP_COVERAGE_NOTE,
+    export_llps_csv,
+    list_llps,
+    lookup_llp_by_llpin,
+)
 
 llps_bp = Blueprint("llps", __name__, url_prefix="/api/v1")
 
@@ -85,7 +90,16 @@ def get_llp(llpin: str):
         )
         return jsonify(payload), status
 
-    shaped = build_validation_item_response(validation_result, record)
+    shaped = build_validation_item_response(
+        validation_result,
+        record,
+        lookup_meta={
+            "lookup_source": "LOCAL_DATABASE",
+            "is_live_api": False,
+            "is_fallback": False,
+            "coverage_note": LLP_COVERAGE_NOTE,
+        },
+    )
     if record is None:
         shaped["success"] = False
         return jsonify(shaped), 404

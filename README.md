@@ -204,16 +204,21 @@ Open http://localhost:5173 in your browser.
 ## Running Locally, Testing & Build
 
 ```powershell
-# Backend test suite (Pytest + PostgreSQL integration)
+# Validation rule sync check (single source of truth across root, backend, and frontend)
+.\backend\venv\Scripts\python scripts/sync_validation_rules.py --check
+
+# Backend test suite (Pytest + PostgreSQL integration — 74 tests)
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend test suite, ESLint, and production build
+# Frontend test suite (34 Vitest tests), ESLint, and production build
 cd frontend
 npm test
 npm run lint
 npm run build
 ```
+
+> **Authoring Note on Validation Rules:** Edit [`validation_rules.json`](validation_rules.json) at the repository root and run `python scripts/sync_validation_rules.py` to keep `backend/app/utils/validation_rules.json` and `frontend/src/utils/validation_rules.json` synchronized while preserving isolated Vercel Services root directories.
 
 ---
 
@@ -276,14 +281,14 @@ For traditional always-on Gunicorn deployment (`backend/` Root Directory), use [
 ## Data Coverage & Important Limitations
 
 - **Open-Data Freshness:** Company (`CIN`) verification queries `api.data.gov.in` RoC Company Master Data, whose portal notes historical baseline coverage through **3 November 2023** alongside dataset metadata snapshots. It is not a guaranteed live MCA V3 register.
-- **Format Validity vs. Legal Registration:** A valid CIN or LLPIN structure confirms syntax compliance only. Returning **`No match`** means no record appeared in the queried API/dataset snapshot—it does **not** prove an entity is unregistered or inactive on official MCA portals.
-- **Missing Source Names:** Some official source records contain `null` or empty entity names (e.g., `AAY-4691` in the imported Tamil Nadu MCA LLP dataset). Such rows are surfaced truthfully as **`Record found`** with `"LLP name not available in source dataset"` and their actual stored registration attributes.
+- **LLP Geographic Coverage:** Because MCA V3 does not offer an open public REST API, LLPIN verification queries PostgreSQL's indexed **`25,259` Tamil Nadu MCA LLP** records rather than a nationwide live LLP database. Returning **`No match`** only means the entity was absent from the indexed Tamil Nadu dataset—not that an LLP is unregistered outside Tamil Nadu.
+- **Missing Source Names:** Some official source records contain `null` or empty entity names (e.g., `AAY-4691` in the imported Tamil Nadu MCA LLP dataset). Such rows are surfaced truthfully as **`Record found`** alongside **`Name unavailable`**, `"LLP name not available in source dataset"`, and their actual stored registration status.
 
 ---
 
 ## Submission Deliverables
 
-Track final submission readiness in [`SUBMISSION_CHECKLIST.md`](SUBMISSION_CHECKLIST.md):
+Track deliverables and walkthrough preparation in [`SUBMISSION_CHECKLIST.md`](SUBMISSION_CHECKLIST.md) and [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md):
 
 1. **Live Application URL:** `[INSERT VERIFIED PUBLIC DEPLOYMENT URL HERE]`
 2. **Public GitHub Repository:** https://github.com/Thirumugilathavan/CIIN-CHECKER

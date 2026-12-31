@@ -18,6 +18,10 @@ from app.services.company_import_service import normalize_live_api_company
 from app.services.data_gov_client import DATA_COVERAGE_NOTE, DataGovApiError, fetch_company_by_cin
 
 NOT_FOUND_MESSAGE = "No matching record found in the currently available dataset."
+LLP_COVERAGE_NOTE = (
+    "Local LLP lookup searches the available Tamil Nadu MCA LLP master dataset (25,259 records); "
+    "LLPs registered in other Indian states/ROCs are not included and must be verified on the official MCA V3 portal."
+)
 API_NOT_FOUND_MESSAGE = (
     "No matching company record was found in the data.gov.in registry snapshot. "
     "Note: An absent record does not mean a company is unregistered on live MCA portals."
@@ -185,7 +189,7 @@ def bulk_lookup_records(
                 finally:
                     db.session.remove()
 
-        with ThreadPoolExecutor(max_workers=min(4, len(live_cins))) as pool:
+        with ThreadPoolExecutor(max_workers=min(6, len(live_cins))) as pool:
             live_results = list(pool.map(_worker, live_cins))
     else:
         live_results = [(cin, lookup_company_live_or_fallback(cin)) for cin in live_cins]

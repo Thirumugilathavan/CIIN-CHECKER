@@ -42,7 +42,7 @@ const CIN_SEGMENTS = [
 
 export default function GuidePage() {
   return (
-    <div style={{ display: 'grid', gap: '1.25rem' }}>
+    <div className="guide-page">
       <section className="hero-section">
         <h1 className="hero-title" style={{ fontSize: '1.85rem' }}>
           CIN &amp; LLPIN Format Guide
@@ -129,8 +129,11 @@ export default function GuidePage() {
           the entity is unregistered.
         </p>
         <p>
-          Similarly, LLP lookups reflect the available MCA LLP master dataset coverage and should be
-          cross-checked against official MCA V3 filings for statutory or legal reliance.
+          Because the MCA V3 portal does not provide a free public REST API for LLPs, LLPIN
+          lookups query the available local archive of <strong>25,259 Tamil Nadu MCA LLP</strong>{' '}
+          records. A <code className="mono">No match</code> result means the LLP was not present
+          in the indexed Tamil Nadu snapshot; verify LLPs incorporated in other states directly on
+          the official MCA V3 portal.
         </p>
 
         <div style={{ marginTop: '1rem' }}>

@@ -197,22 +197,26 @@ All secrets live strictly in server-side environment variables or untracked loca
 
 ## 7. Development & Testing History
 
-### Verified Automated & Integration Test Baseline (Latest Session after `bb2ca31`)
+### Verified Automated & Integration Test Baseline (Latest Verification)
 
+- **Shared Validation Sync (`scripts/sync_validation_rules.py --check`):** Verified exact parity across root [`validation_rules.json`](validation_rules.json), `backend/app/utils/validation_rules.json`, and `frontend/src/utils/validation_rules.json` (`40` state codes incl. legacy, `12` company categories, `MIN_INCORPORATION_YEAR=1850`).
 - **Backend Unit, API & Integration Tests (`d:\CIN CHECKER\backend\venv\Scripts\pytest -v`):**
-  - **Result:** **`70 passed`** (`27.83s`), zero skipped or failed tests across 14 test modules (`test_bulk_concurrent.py`, `test_cin_validator.py`, `test_company_api.py`, `test_company_import_jobs.py`, `test_config_db_url.py`, `test_directory_and_stats.py`, `test_health.py`, `test_identifier_service.py`, `test_import_pipeline.py`, `test_llp_api.py`, `test_llpin_validator.py`, `test_postgres_integration.py`, `test_stats_api.py`, `test_validation_api.py`, `test_vercel_entrypoint.py`).
-  - Covers local + Render PostgreSQL URL normalization, SSL enforcement, `NullPool` under `VERCEL=1`, live CIN non-persistence, outage local fallback, rate-limit `429` handling, killed bulk import guard (`403`), concurrent `/api/v1/validate`, `AAY-4691` missing-name integration, rollback-isolated upserts, and official `vercel.json` Services structure.
+  - **Result:** **`74 passed`**, zero skipped or failed tests across `15` test modules (adding `test_validation_rules_sync.py` covering shared rule sync, `BAD-CIN` generic-unknown heuristic fix, security headers `X-Content-Type-Options`/`X-Frame-Options`/`Referrer-Policy`, double-CIN hint, and Tamil Nadu LLP coverage disclosures).
 - **Frontend Unit, UI Interaction, Lint & Build Checks (`d:\CIN CHECKER\frontend`):**
-  - `npm test` (`vitest run`): **`5` test files passed, `31` tests passed** (`validators.test.js`, `exportCSV.test.js`, `formatters.test.js`, `api.test.js`, `App.test.jsx`).
+  - `npm test` (`vitest run` on Vitest `4.1.12`): **`5` test files passed, `34` tests passed** (including `BAD-CIN` heuristic regression, `AAY-4691` tooltip, Tamil Nadu coverage disclosure, and `Stop` cancellation / stale-response guard).
   - `npm run lint` (`eslint .`): **passed (`0` errors)**.
   - `npm run build` (`vite build`): **built cleanly** (`dist/index.html`, CSS/JS production assets emitted).
+- **Dependency Security Audit (`npm audit`):**
+  - `npm audit --omit=dev`: **`0` vulnerabilities** across all shipped production packages.
+  - Full `npm audit` (including devDependencies): upgrading `vitest` (`4.1.12`) & `jsdom` (`26.1.0`) eliminated earlier `critical` (`tinypool`) and `moderate` (`@vitest/mocker`) dev CVEs; `2` high dev-only `jsdom`/`parse5` notices remain because `jsdom@27` requires `Node >=20.19.0` (local host uses `Node v20.18.0`).
+- **Measured Throughput Benchmarks (`POST /api/v1/validate`):**
+  - *PostgreSQL LLP batch (`5`–`200` real indexed LLPINs + invalid control):* `5` -> `106.9 ms`, `25` -> `95.4 ms`, `50` -> `83.4 ms`, `100` -> `86.6 ms`, `200` -> `106.8 ms` (near-constant batched SQL lookup).
+  - *Live `data.gov.in` API CIN batch (`5` identifiers: `3` unique live CINs + `1` duplicate + `1` `BAD-CIN`):* `2926.4 ms` over persistent HTTP keep-alive session.
+  - *Controlled `0.15s`-throttled / `50ms`-RTT `ThreadPoolExecutor(max_workers=6)` CIN simulation (`CIN_CHUNK_SIZE=15`):* `5` -> `653.0 ms` (`1` chunk), `25` -> `3,753.5 ms` (`2` chunks), `50` -> `7,496.7 ms` (`4` chunks), `100` -> `15,001.9 ms` (`7` chunks), `200` -> `29,998.2 ms` (`14` chunks — saturating the `0.15s` provider spacing floor cleanly).
+- **Live Browser Desktop & Mobile QA (`1440×900` Desktop & `390×844` Mobile):**
+  - Verified live on `http://localhost:5173/` against local Flask API (`http://127.0.0.1:5000`) with zero console errors: empty guard, client-side invalid guard, single CIN + decoded structure, `AAY-4691` missing-name banner + inline badge + accessible `(i)` tooltip, 7-row mixed batch (`BAD-CIN`=`UNKNOWN`, `AAA-0037`=`Strike Off`, `ZZZ-9999`=`No match`, filter pills, CSV export), `255`-item limit warning, mobile stacked cards cleanly fitting single-line `L17110MH1973PLC019786`, and `/guide` mobile table isolation (`html` width `375.20px <= 390px`, zero page horizontal scroll).
 - **Live Read-Only Canonical Entrypoint + Render PostgreSQL Verification:**
-  - Verified [`backend/run.py`](backend/run.py) directly under `VERCEL=1`, `NullPool`, `psycopg` driver, `DEBUG=False`, and `COMPANY_BULK_IMPORT_ENABLED=False` connected to Render `cin-checker-db` (`cin_checker`):
-    - `GET /api/v1/health` → `200` (`connected`)
-    - `GET /api/v1/companies/L17110MH1973PLC019786` → `200` (`RECORD_FOUND`, `DATA_GOV_LIVE_API`, `RELIANCE INDUSTRIES LIMITED`)
-    - `GET /api/v1/llps/AAY-4691` → `200` (`NAME_UNAVAILABLE`, `LOCAL_DATABASE`, `Active`)
-    - `GET /api/v1/stats` → `200` (`companies=100`, `llps=25259`)
-    - `POST /api/v1/validate` (mixed 3-item batch) → `200` (`valid_format=2`, `found_in_database=2`, `invalid_format=1`)
+  - Verified [`backend/run.py`](backend/run.py) directly under `VERCEL=1`, `NullPool`, `psycopg` driver, `DEBUG=False`, and `COMPANY_BULK_IMPORT_ENABLED=False` connected to Render `cin-checker-db` (`cin_checker`): `GET /api/v1/health` (`200`), `GET /api/v1/companies/L17110MH1973PLC019786` (`200`), `GET /api/v1/llps/AAY-4691` (`200`), `GET /api/v1/stats` (`200`), `POST /api/v1/validate` (`200`).
 - **Historical Context Distinction:**
   - Earlier workspace steps documented in user attachments inside `ai-chats/attachments/Pasted text*.txt` (such as reading `C:\Users\HP\Downloads\llp_master_data_2026-12-31.csv`, initial 45-test/48-test runs, and empirical bulk download timing on the local machine) represent earlier session checkpoints leading up to the current verified baseline above; local file inspection of external `Downloads` paths outside this repository is noted as prior user-session context rather than re-executed in the final documentation check.
 
@@ -237,6 +241,8 @@ The complete Git history on `feature/data-integration-dashboard` traces the exac
 | 11 | `2026-12-31 18:19` | `0c4ff36` | **Koyeb Containerization & External SSL Enforcement** | Added `backend/Dockerfile`, `.dockerignore`, `backend/Procfile`, trailing-slash CORS normalization, and automatic `?sslmode=require` injection for external PostgreSQL hosts. | `backend/Dockerfile`, `.dockerignore`, `backend/Procfile`, `backend/config.py` |
 | 12 | `2026-12-31 18:47` | `c90feac` | **Initial Single-Project Vercel Configuration** | Added `NullPool` on `VERCEL=1`, `VERCEL*` CORS origins, same-origin `/api/v1` resolution in `api.js`, `.vercelignore`, and initial `api/index.py` + root `vercel.json`. | `frontend/src/services/api.js`, `.vercelignore`, `backend/config.py`, `frontend/src/tests/api.test.js` |
 | 13 | `2026-12-31 19:38` | `bb2ca31` | **Official Vercel Services Migration & Cleanup** | Replaced duplicate root wrappers (`api/index.py`, root `requirements.txt`, root `.python-version`) with two-service root `vercel.json` (`services.frontend` Vite + `services.backend` Flask `run.py` + top-level rewrites), fixed `VERCEL=1` `FLASK_ENV` load order in `backend/run.py`, validated against `openapi.vercel.sh/vercel.json`, and smoke-tested live against Render DB (`70` pytest + `31` Vitest pass). | `vercel.json`, `backend/run.py`, `backend/tests/test_vercel_entrypoint.py`, `README.md`, `docs/SETUP_GUIDE.md` |
+| 14 | `2026-12-31 19:58` | `d12920a` | **Original Chat Archive Preservation (`ai-chats/`)** | Extracted verbatim original ChatGPT Markdown export (`Explain CIN Checker_.md`, `343.8 KB`), 9 PNG screenshots, and text/webp attachments into `ai-chats/` while excluding the 5.4 MB raw MCA dataset CSV dump from Git. | `ai-chats/Explain CIN Checker_.md`, `ai-chats/README.md`, `SUBMISSION_CHECKLIST.md`, `README.md` |
+| 15 | `2026-12-31 19:59` | `6cc0d1b` | **Engineering Chronicle & Decision Log (`AI_CHATS.md`)** | Added comprehensive Git-verified engineering chronicle, DB/API/deployment architecture reference, and chronological decision index distinct from the verbatim archive. | `AI_CHATS.md` |
 
 ---
 
