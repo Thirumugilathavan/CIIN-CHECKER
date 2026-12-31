@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: cin-llpin-checker-api
+    runtime: python
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: FLASK_ENV
+        value: production
+      - key: FLASK_APP
+        value: run.py
+      - key: LOG_LEVEL
+        value: INFO
+      - key: COMPANY_BULK_IMPORT_ENABLED
+        value: "false"
+      - key: BULK_VALIDATE_LIVE_CIN_LIMIT
+        value: "25"
+      - key: DATA_GOV_LIVE_LOOKUP_TIMEOUT
+        value: "15"
+      - key: DATA_GOV_LIVE_LOOKUP_RETRIES
+        value: "3"
+      - key: DATA_GOV_MIN_INTERVAL_SECONDS
+        value: "0.15"
+      - key: DATA_GOV_API_BASE_URL
+        value: https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a
+      - key: SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATA_GOV_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: ADMIN_IMPORT_TOKEN
+        sync: false

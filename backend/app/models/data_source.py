@@ -9,7 +9,7 @@ def utcnow() -> datetime:
 class DataSource(db.Model):
     __tablename__ = "data_sources"
 
-    id = db.Column(db.BigInteger, primary_key=True)
+    id = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"), primary_key=True)
     source_name = db.Column(db.String(255), nullable=False)
     source_type = db.Column(db.String(100), nullable=False)
     source_url = db.Column(db.Text, nullable=True)

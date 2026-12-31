@@ -1,3 +1,5 @@
+import { getVerificationMeta } from './verificationStatus';
+
 const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
 
 /**
@@ -25,18 +27,18 @@ export function escapeCsvCell(value) {
   return safe;
 }
 
-function getEntityName(item) {
-  if (!item.record) {
+function getEntityName(item, meta) {
+  if (!meta.hasRecord) {
     return '';
   }
-  return item.record.company_name || item.record.llp_name || '';
+  return meta.entityNameDisplay;
 }
 
-function getRegistrationStatus(item) {
-  if (!item.record) {
+function getRegistrationStatus(item, meta) {
+  if (!meta.hasRecord) {
     return '';
   }
-  return item.record.company_status || item.record.llp_status || '';
+  return meta.rawRegistrationStatus || '';
 }
 
 function getStateDisplay(item) {
@@ -78,15 +80,20 @@ function getCompanyTypeDisplay(item) {
   return '';
 }
 
-function getMessageDisplay(item) {
+function getMessageDisplay(item, meta) {
   const parts = [];
+  if (meta.entityNameMissing) {
+    parts.push(meta.entityNameDisplay);
+  }
   if (Array.isArray(item.errors) && item.errors.length > 0) {
     parts.push(...item.errors.map((err) => err.reason));
+  } else if (meta.code === 'NO_MATCH') {
+    parts.push(meta.detailNote);
   } else if (item.message) {
     parts.push(item.message);
   }
   if (Array.isArray(item.warnings) && item.warnings.length > 0) {
-    parts.push(...item.warnings.map((warn) => `Warning: ${warn.reason}`));
+    parts.push(...item.warnings.map((warn) => `Note: ${warn.reason}`));
   }
   return parts.join(' | ');
 }
@@ -95,33 +102,32 @@ export const CSV_HEADERS = [
   'Original Input',
   'Normalized Identifier',
   'Identifier Type',
-  'Format Validity',
-  'Validation Status',
-  'Database Status',
+  'Format Status',
+  'Verification Status',
   'Company or LLP Name',
   'Registration Status',
   'State',
   'Incorporation Year',
   'Company Type',
-  'Validation Error or Message',
+  'Details / Message',
 ];
 
 export function buildCsvContent(results) {
   const headerLine = CSV_HEADERS.map(escapeCsvCell).join(',');
   const dataLines = results.map((item) => {
+    const meta = getVerificationMeta(item);
     const row = [
       item.original_input ?? '',
       item.normalized_identifier ?? '',
       item.identifier_type ?? 'UNKNOWN',
       item.format_valid ? 'Valid' : 'Invalid',
-      item.validation_status ?? 'UNKNOWN_IDENTIFIER',
-      item.database_status ?? 'NOT_CHECKED',
-      getEntityName(item),
-      getRegistrationStatus(item),
+      meta.csvStatus,
+      getEntityName(item, meta),
+      getRegistrationStatus(item, meta),
       getStateDisplay(item),
       getYearDisplay(item),
       getCompanyTypeDisplay(item),
-      getMessageDisplay(item),
+      getMessageDisplay(item, meta),
     ];
     return row.map(escapeCsvCell).join(',');
   });
@@ -131,7 +137,7 @@ export function buildCsvContent(results) {
 
 export function buildExportFilename(date = new Date()) {
   const isoDay = date.toISOString().slice(0, 10);
-  return `cin-llpin-validation-${isoDay}.csv`;
+  return `company-verification-results-${isoDay}.csv`;
 }
 
 export function exportResultsToCsv(results) {

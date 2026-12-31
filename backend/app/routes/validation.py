@@ -3,7 +3,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.schemas.response import build_error_response, build_validation_item_response
 from app.services.identifier_service import validate_single_identifier
-from app.services.lookup_service import bulk_lookup_records
+from app.services.lookup_service import LLP_COVERAGE_NOTE, bulk_lookup_records
 
 validation_bp = Blueprint("validation", __name__, url_prefix="/api/v1")
 
@@ -113,13 +113,34 @@ def bulk_validate():
 
     for item in validated_items:
         record = None
+        lookup_meta = None
         if item["format_valid"]:
             if item["identifier_type"] == "CIN":
-                record = companies_map.get(item["normalized_identifier"])
+                entry = companies_map.get(item["normalized_identifier"])
+                if isinstance(entry, dict):
+                    if "_not_found_meta" in entry:
+                        lookup_meta = entry["_not_found_meta"]
+                        record = None
+                    elif "_lookup_meta" in entry:
+                        lookup_meta = entry["_lookup_meta"]
+                        record = {k: v for k, v in entry.items() if k != "_lookup_meta"}
+                    else:
+                        record = entry
             elif item["identifier_type"] == "LLPIN":
                 record = llps_map.get(item["normalized_identifier"])
+                lookup_meta = {
+                    "lookup_source": "LOCAL_POSTGRES_LLP",
+                    "is_live_api": False,
+                    "is_fallback": False,
+                    "coverage_note": LLP_COVERAGE_NOTE,
+                    "message": (
+                        "Matching LLP record found in local PostgreSQL MCA LLP dataset."
+                        if record is not None
+                        else None
+                    ),
+                }
 
-        shaped = build_validation_item_response(item, record)
+        shaped = build_validation_item_response(item, record, lookup_meta=lookup_meta)
         results.append(shaped)
 
         if shaped["identifier_type"] == "CIN":

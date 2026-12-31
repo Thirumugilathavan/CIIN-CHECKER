@@ -20,12 +20,20 @@ def detect_identifier_type(raw_input: str) -> str:
     if not cleaned:
         return "UNKNOWN"
 
-    # Explicit separator pattern typical of LLPIN (e.g., AAA-1234, AA-1234, AAA-123, AAA--1234)
-    if re.fullmatch(r"[A-Z0-9]{1,5}[\s\-–—]+[A-Z0-9\-–—]{1,7}", cleaned) and len(cleaned) <= 13:
+    # Valid domestic LLPIN (3 letters + optional separator + 4 digits)
+    if re.fullmatch(r"[A-Z]{3}[\s\-–—]?[0-9]{4}", cleaned):
         return "LLPIN"
 
-    # Compact unhyphenated LLPIN or closely shaped short 2-3 letter + digit sequence (6-8 chars)
-    if re.fullmatch(r"[A-Z]{2,3}[0-9]{3,5}", cleaned):
+    # Separated near-miss LLPIN candidates require numeric digits on at least one side
+    # so arbitrary hyphenated words like 'BAD-CIN' or 'FOO-BAR' remain UNKNOWN.
+    if len(cleaned) <= 13 and (
+        re.fullmatch(r"[A-Z0-9]{1,5}[\s\-–—]+(?=[A-Z0-9\-–—]*[0-9])[A-Z0-9\-–—]{1,7}", cleaned)
+        or re.fullmatch(r"[0-9]{1,5}[\s\-–—]+[A-Z]{2,5}", cleaned)
+    ):
+        return "LLPIN"
+
+    # Compact unhyphenated near-miss LLPIN (e.g., AA1234, AAA123, AAA12345, 1234AAA)
+    if re.fullmatch(r"[A-Z]{2,3}[0-9]{3,5}", cleaned) or re.fullmatch(r"[0-9]{4}[A-Z]{2,3}", cleaned):
         return "LLPIN"
 
     # Standard 21-char CIN or clear CIN-shaped string (length >= 15 or starts with [L/U/A-Z] + 4+ digits)

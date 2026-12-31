@@ -1,106 +1,53 @@
 # PostgreSQL Database Documentation
 
 **Database Name:** `cin_checker`  
-**ORM / Migration Tooling:** SQLAlchemy 2 + Flask-SQLAlchemy + Flask-Migrate (Alembic) + `psycopg` 3
+**Driver / ORM / Migrations:** `psycopg` 3 (`postgresql+psycopg`), SQLAlchemy 2, Flask-SQLAlchemy, Flask-Migrate (Alembic)
 
 ---
 
-## 1. Tables & Schema
+## 1. Alembic Migration History
 
-All timestamps use UTC (`TIMESTAMP WITH TIME ZONE`). The authoritative SQL DDL lives in [`database/schema.sql`](../database/schema.sql) and is mirrored by Flask-Migrate revision [`backend/migrations/versions/0001_initial_schema.py`](../backend/migrations/versions/0001_initial_schema.py).
+1. **`0001_initial_schema`** — Creates `data_sources`, `dataset_imports`, `companies`, and `llps` with baseline indexes and foreign keys.
+2. **`a3eb37044752`** (`add master data and import tracking fields`) — Adds:
+   - `companies`: `registered_office_address`, `indian_foreign_company`, `nic_code`, `industrial_classification`, `raw_source_data` + indexes on `company_category`, `company_class`, `nic_code`, `state_code`, and unique index `ix_companies_cin`.
+   - `llps`: `registered_office_address`, `obligation_of_contribution`, `number_of_partners`, `number_of_designated_partners`, `industrial_activity`, `raw_source_data`, and unique index `ix_llps_llpin`.
+   - `dataset_imports`: `import_type`, `started_at`, `completed_at`, `skipped_records`, `error_summary`.
+3. **`5abcde9f7356`** (`add llp district and import rejected report`) — Adds:
+   - `llps`: `district` (`VARCHAR(100)`, indexed `ix_llps_district`) and index `ix_llps_roc_code`.
+   - `dataset_imports`: `rejected_rows` (`JSON`, storing structured rejected-row details for downloadable error CSVs).
+4. **`02c2d031952e`** (`add durable company import job and batch tracking`) — Adds:
+   - `dataset_imports`: `job_mode`, `start_offset`, `current_offset`, `target_limit`, `batch_size`, `api_total_records`, `api_updated_date`, `pages_processed`, `last_successful_batch_at`, `heartbeat_at`, `last_error`, `failed_offsets`, `pause_requested`, `cancel_requested` + index `ix_dataset_imports_status`.
+   - `dataset_import_batches`: per-batch SQL telemetry (`import_id` FK ON DELETE CASCADE, `batch_number`, `offset`, `batch_limit`, `records_fetched`, `inserted_records`, `updated_records`, `skipped_records`, `failed_records`, `status`, `error_message`, `duration_ms`).
+   - `companies`: indexes `ix_companies_roc_code` and `ix_companies_incorporation_date`.
 
-### 1.1 `data_sources`
-
-Tracks origins of imported corporate/LLP datasets.
-
-| Column | Type | Constraints |
-| :--- | :--- | :--- |
-| `id` | `BIGSERIAL` | `PRIMARY KEY` |
-| `source_name` | `VARCHAR(255)` | `NOT NULL` |
-| `source_type` | `VARCHAR(100)` | `NOT NULL` |
-| `source_url` | `TEXT` | Nullable |
-| `description` | `TEXT` | Nullable |
-| `last_synced_at` | `TIMESTAMP WITH TIME ZONE` | Nullable |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL`, UTC |
-
-### 1.2 `dataset_imports`
-
-Audit trail for every batch CSV/Excel dataset import job.
-
-| Column | Type | Constraints |
-| :--- | :--- | :--- |
-| `id` | `BIGSERIAL` | `PRIMARY KEY` |
-| `dataset_name` | `VARCHAR(255)` | `NOT NULL` |
-| `filename` | `VARCHAR(255)` | `NOT NULL` |
-| `total_records` | `INTEGER` | `NOT NULL`, default `0` |
-| `inserted_records` | `INTEGER` | `NOT NULL`, default `0` |
-| `updated_records` | `INTEGER` | `NOT NULL`, default `0` |
-| `failed_records` | `INTEGER` | `NOT NULL`, default `0` |
-| `imported_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL`, UTC, indexed |
-| `status` | `VARCHAR(50)` | `NOT NULL` |
-| `source_id` | `BIGINT` | `REFERENCES data_sources(id) ON DELETE SET NULL`, indexed |
-
-### 1.3 `companies`
-
-Stores verified company records keyed by 21-character CIN.
-
-| Column | Type | Constraints |
-| :--- | :--- | :--- |
-| `id` | `BIGSERIAL` | `PRIMARY KEY` |
-| `cin` | `VARCHAR(21)` | `UNIQUE NOT NULL`, indexed |
-| `company_name` | `TEXT` | `NOT NULL`, indexed |
-| `company_status` | `VARCHAR(100)` | Nullable, indexed |
-| `listing_status` | `VARCHAR(100)` | Nullable |
-| `company_class` | `VARCHAR(100)` | Nullable |
-| `company_category` | `VARCHAR(150)` | Nullable |
-| `company_subcategory` | `VARCHAR(150)` | Nullable |
-| `incorporation_date` | `DATE` | Nullable |
-| `registration_year` | `INTEGER` | Nullable |
-| `state_code` | `VARCHAR(2)` | Nullable |
-| `registered_state` | `VARCHAR(100)` | Nullable, indexed |
-| `roc_code` | `VARCHAR(100)` | Nullable |
-| `authorized_capital` | `NUMERIC(20, 2)` | Nullable |
-| `paid_up_capital` | `NUMERIC(20, 2)` | Nullable |
-| `source_id` | `BIGINT` | `REFERENCES data_sources(id) ON DELETE SET NULL`, indexed |
-| `last_verified_at` | `TIMESTAMP WITH TIME ZONE` | Nullable |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL`, UTC |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL`, UTC |
-
-### 1.4 `llps`
-
-Stores verified LLP records keyed by LLPIN. Per design constraints, no unverified strict length restriction is imposed beyond `VARCHAR(30)` so both `AAA-1234`, unhyphenated values, and future/foreign variants can be stored cleanly.
-
-| Column | Type | Constraints |
-| :--- | :--- | :--- |
-| `id` | `BIGSERIAL` | `PRIMARY KEY` |
-| `llpin` | `VARCHAR(30)` | `UNIQUE NOT NULL`, indexed |
-| `llp_name` | `TEXT` | Nullable, indexed |
-| `llp_status` | `VARCHAR(100)` | Nullable, indexed |
-| `incorporation_date` | `DATE` | Nullable |
-| `registered_state` | `VARCHAR(100)` | Nullable, indexed |
-| `roc_code` | `VARCHAR(100)` | Nullable |
-| `source_id` | `BIGINT` | `REFERENCES data_sources(id) ON DELETE SET NULL`, indexed |
-| `last_verified_at` | `TIMESTAMP WITH TIME ZONE` | Nullable |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL`, UTC |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL`, UTC |
+All DDL is mirrored in [`database/schema.sql`](../database/schema.sql).
 
 ---
 
-## 2. Database Initialization & Migrations
+## 2. Tables & Key Constraints
 
-### Option A: Using Flask-Migrate (Recommended)
+- **`data_sources`**: Stores API and uploaded file provenance (`source_name`, `source_type`, `source_url`, `description`, `last_synced_at`, `created_at`).
+- **`dataset_imports`**: Logs every API sync, resumable background sync job checkpoint, and CSV/XLSX upload (`dataset_name`, `import_type`, `job_mode`, `filename`, `start_offset`, `current_offset`, `target_limit`, `batch_size`, `api_total_records`, `pages_processed`, `started_at`, `completed_at`, `last_successful_batch_at`, `total_records`, `inserted_records`, `updated_records`, `skipped_records`, `failed_records`, `status`, `last_error`, `error_summary`, `rejected_rows`, `failed_offsets`, `source_id` FK).
+- **`dataset_import_batches`**: Records immutable batch execution metrics and failures per offset slice for auditability and failed-batch retry.
+- **`companies`**: Stores 21-char unique `cin` plus 16 official `data.gov.in` RoC Master Data fields. Under the active live CIN lookup policy (`COMPANY_BULK_IMPORT_ENABLED=false`), the preserved `100` rows are kept strictly read-only as an offline fallback when `data.gov.in` is unreachable; live API responses are never automatically inserted or cached.
+- **`llps`**: Primary local registry table storing unique `llpin` (`VARCHAR(30)` without restrictive length assumptions), `25,259` imported Tamil Nadu LLP records, nullable `llp_name`, `llp_status`, `incorporation_date`, `registered_state`, `district`, `roc_code`, `registered_office_address`, `obligation_of_contribution`, `number_of_partners`, `number_of_designated_partners`, `industrial_activity`, `raw_source_data`, `source_id`, `last_verified_at`.
 
-```bash
+---
+
+## 3. Running Migrations
+
+```powershell
 cd backend
 .\venv\Scripts\activate
 $env:FLASK_APP = "run.py"
 flask db upgrade
+flask db current
+
+# Inspect read-only database record counts & LLP geographic scope
+flask dataset-status
+
+# Reproduce local LLP dataset population safely on an empty PostgreSQL DB (idempotent / non-destructive)
+flask import-llps --file "C:\path\to\llp_master_data.csv"
 ```
 
-### Option B: Direct SQL Schema Execution
-
-```bash
-psql -U postgres -d cin_checker -f database/schema.sql
-```
-
-*(Optionally run `database/sample_data.sql` to create the default placeholder `data_sources` metadata entry; no fake company or LLP rows are created.)*
+> **Note:** Raw datasets (`.csv`, `.xlsx`) and PostgreSQL backups (`.dump`) are intentionally omitted from GitHub; see [`DATASET_AND_GITHUB_AUDIT.md`](DATASET_AND_GITHUB_AUDIT.md) for exact local/Render inventory and reproducible setup details.

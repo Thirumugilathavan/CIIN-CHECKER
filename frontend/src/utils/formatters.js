@@ -1,17 +1,10 @@
-export const MAX_BULK_IDENTIFIERS = 500;
+export const MAX_BULK_IDENTIFIERS = 250;
 
 export const EXAMPLE_IDENTIFIERS = [
   'L17110MH1973PLC019786',
-  '  u72200ka2010ptc054321  ',
-  'U74999DL2019OPC123456',
-  'U85110MH2020NPL098765',
-  'U45200OR1998PLC001234',
-  'U72200MH2021XYZ123456',
-  'AAA-1234',
-  'aab5678',
-  'X17110MH1973PLC019786',
-  'U72200XX2020PTC123456',
-  'U72200MH2099PTC123456',
+  'L22210MH1995PLC084781',
+  'U28120GJ2024PTC154158',
+  'AAY-4691',
   'INVALID123',
 ].join('\n');
 
@@ -36,7 +29,7 @@ export function annotateDuplicates(results) {
   const firstIndex = new Map();
 
   results.forEach((item, index) => {
-    const key = item.normalized_identifier || item.original_input.trim().toUpperCase();
+    const key = item.normalized_identifier || String(item.original_input || '').trim().toUpperCase();
     counts.set(key, (counts.get(key) || 0) + 1);
     if (!firstIndex.has(key)) {
       firstIndex.set(key, index + 1);
@@ -44,7 +37,7 @@ export function annotateDuplicates(results) {
   });
 
   return results.map((item, index) => {
-    const key = item.normalized_identifier || item.original_input.trim().toUpperCase();
+    const key = item.normalized_identifier || String(item.original_input || '').trim().toUpperCase();
     const totalOccurrences = counts.get(key) || 1;
     return {
       ...item,
@@ -58,7 +51,7 @@ export function annotateDuplicates(results) {
 
 export function formatIsoDate(value) {
   if (!value) {
-    return 'Not available';
+    return null;
   }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -73,7 +66,7 @@ export function formatIsoDate(value) {
 
 export function formatCurrencyINR(value) {
   if (value === null || value === undefined || value === '') {
-    return 'Not available';
+    return null;
   }
   const num = Number(value);
   if (Number.isNaN(num)) {

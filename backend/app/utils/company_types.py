@@ -1,5 +1,6 @@
 """Centralized MCA CIN company category / sub-classification mappings (positions 13-15).
 
+Loads authoritative mappings from the synchronized validation_rules.json specification.
 Important policy:
 - Verified mappings cover well-documented MCA category codes.
 - Structurally valid 3-letter codes not present here must NOT be rejected as invalid CINs;
@@ -7,6 +8,8 @@ Important policy:
 """
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -17,68 +20,18 @@ class CompanyTypeInfo:
     note: str | None = None
 
 
+_RULES_PATH = Path(__file__).with_name("validation_rules.json")
+with _RULES_PATH.open("r", encoding="utf-8") as _rules_file:
+    _RAW_COMPANY_TYPES = json.load(_rules_file)["cin"]["company_types"]
+
 COMPANY_TYPES: dict[str, CompanyTypeInfo] = {
-    "PLC": CompanyTypeInfo(
-        "PLC",
-        "Public Limited Company (limited by shares)",
-        "Public",
-    ),
-    "PTC": CompanyTypeInfo(
-        "PTC",
-        "Private Limited Company (limited by shares)",
-        "Private",
-    ),
-    "OPC": CompanyTypeInfo(
-        "OPC",
-        "One Person Company",
-        "Private (Single-member)",
-    ),
-    "GOI": CompanyTypeInfo(
-        "GOI",
-        "Government of India Company (Central Government enterprise)",
-        "Government",
-    ),
-    "SGC": CompanyTypeInfo(
-        "SGC",
-        "State Government Company",
-        "Government",
-    ),
-    "FTC": CompanyTypeInfo(
-        "FTC",
-        "Subsidiary of a Foreign Company (incorporated in India as private company)",
-        "Foreign Subsidiary",
-    ),
-    "NPL": CompanyTypeInfo(
-        "NPL",
-        "Not-for-Profit License Company (Section 8 / former Section 25 company)",
-        "Non-Profit",
-    ),
-    "GAP": CompanyTypeInfo(
-        "GAP",
-        "General Association Public (public company limited by guarantee)",
-        "Guarantee / Association",
-    ),
-    "GAT": CompanyTypeInfo(
-        "GAT",
-        "General Association Private (private company limited by guarantee)",
-        "Guarantee / Association",
-    ),
-    "ULL": CompanyTypeInfo(
-        "ULL",
-        "Public Company with Unlimited Liability",
-        "Unlimited Liability",
-    ),
-    "ULT": CompanyTypeInfo(
-        "ULT",
-        "Private Company with Unlimited Liability",
-        "Unlimited Liability",
-    ),
-    "FLC": CompanyTypeInfo(
-        "FLC",
-        "Financial Lease Company (Public) / Foreign-linked public classification",
-        "Specialized Public",
-        note="Secondary compliance sources vary slightly on FLC wording; verify entity class via MCA master data.",
-    ),
+    code: CompanyTypeInfo(
+        code=code,
+        description=info["description"],
+        category_group=info["category_group"],
+        note=info.get("note"),
+    )
+    for code, info in _RAW_COMPANY_TYPES.items()
 }
 
 

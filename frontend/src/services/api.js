@@ -1,102 +1,128 @@
 import axios from 'axios';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1').replace(
-  /\/+$/,
-  ''
-);
+export function resolveDefaultApiBaseUrl() {
+  const configured = (import.meta.env.VITE_API_URL || '').trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.hostname &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return '/api/v1';
+  }
+  return 'http://localhost:5000/api/v1';
+}
+
+const API_BASE_URL = resolveDefaultApiBaseUrl();
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+/**
+ * Translate technical HTTP/network failures into clear, restrained public messages
+ * without exposing stack traces or internal backend/database architecture.
+ */
 export function normalizeApiError(error) {
   if (axios.isAxiosError(error)) {
-    if (error.response?.data && typeof error.response.data === 'object') {
+    if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
       return {
-        status: error.response.status,
-        code: error.response.data.error || 'API_ERROR',
-        message:
-          error.response.data.message ||
-          `Request failed with HTTP status ${error.response.status}.`,
-        details: error.response.data.details || null,
+        status: 0,
+        code: 'CANCELLED',
+        message: 'Verification request was cancelled.',
+        cancelled: true,
+        payload: null,
       };
     }
 
-    if (error.code === 'ECONNABORTED') {
+    const status = error.response?.status || 0;
+    const data = error.response?.data;
+
+    if (error.code === 'ECONNABORTED' || status === 504) {
       return {
-        status: 0,
-        code: 'REQUEST_TIMEOUT',
-        message: 'The request timed out while waiting for the Flask backend.',
-        details: null,
+        status: status || 504,
+        code: 'API_TIMEOUT',
+        message: 'The verification service timed out. Please try again shortly.',
+        payload: typeof data === 'object' ? data : null,
+      };
+    }
+
+    if (status === 429) {
+      return {
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: 'Too many verification requests right now. Please wait a few seconds and try again.',
+        payload: typeof data === 'object' ? data : null,
+      };
+    }
+
+    if (data && typeof data === 'object') {
+      const publicMsg =
+        status >= 500
+          ? data.message || "We couldn't retrieve the information right now. Please try again shortly."
+          : data.message || "We couldn't complete this verification request.";
+      return {
+        status,
+        code: data.error || 'VERIFICATION_ERROR',
+        message: publicMsg,
+        payload: data,
       };
     }
 
     return {
-      status: 0,
-      code: 'NETWORK_ERROR',
-      message:
-        'Unable to reach the backend API. Verify that the Flask server is running and CORS is configured.',
-      details: null,
+      status,
+      code: 'SERVICE_UNAVAILABLE',
+      message: "We couldn't retrieve the information right now. Please try again shortly.",
+      payload: null,
     };
   }
 
   return {
     status: 0,
     code: 'UNEXPECTED_ERROR',
-    message: error instanceof Error ? error.message : 'An unexpected error occurred.',
-    details: null,
+    message: "We couldn't retrieve the information right now. Please try again shortly.",
+    payload: null,
   };
 }
 
-export async function checkBackend() {
+export async function verifyCinLive(cin, { signal } = {}) {
   try {
-    const response = await apiClient.get('/health');
-    return response.data;
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.data) {
-      return {
-        ...error.response.data,
-        httpStatus: error.response.status,
-      };
-    }
-    throw normalizeApiError(error);
-  }
-}
-
-export async function validateIdentifiers(identifiers) {
-  try {
-    const response = await apiClient.post('/validate', { identifiers });
+    const response = await apiClient.get(`/companies/${encodeURIComponent(cin)}`, {
+      signal,
+      timeout: 22000,
+    });
     return response.data;
   } catch (error) {
     throw normalizeApiError(error);
   }
 }
 
-export async function getCompany(cin) {
+export async function verifyLlpin(llpin, { signal } = {}) {
   try {
-    const response = await apiClient.get(`/companies/${encodeURIComponent(cin)}`);
+    const response = await apiClient.get(`/llps/${encodeURIComponent(llpin)}`, {
+      signal,
+      timeout: 15000,
+    });
     return response.data;
   } catch (error) {
     throw normalizeApiError(error);
   }
 }
 
-export async function getLLP(llpin) {
+export async function verifyBulkIdentifiers(identifiers, { signal } = {}) {
   try {
-    const response = await apiClient.get(`/llps/${encodeURIComponent(llpin)}`);
-    return response.data;
-  } catch (error) {
-    throw normalizeApiError(error);
-  }
-}
-
-export async function getStatistics() {
-  try {
-    const response = await apiClient.get('/stats');
+    const response = await apiClient.post(
+      '/validate',
+      { identifiers },
+      { signal, timeout: 45000 }
+    );
     return response.data;
   } catch (error) {
     throw normalizeApiError(error);

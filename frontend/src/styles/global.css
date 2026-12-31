@@ -1,48 +1,48 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
 :root {
+  --brand-navy: #0f172a;
+  --brand-navy-soft: #1e293b;
+  --brand-accent: #1d4ed8;
+  --brand-accent-hover: #1e40af;
+  --brand-accent-soft: #eff6ff;
+  --brand-accent-border: #bfdbfe;
+
   --bg-page: #f8fafc;
   --bg-surface: #ffffff;
   --bg-subtle: #f1f5f9;
-  --bg-navy: #0f172a;
-  --bg-navy-soft: #1e293b;
+  --bg-elevated: #f8fafc;
 
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
-  --text-inverse: #ffffff;
 
   --border-default: #e2e8f0;
   --border-strong: #cbd5e1;
 
-  --brand-primary: #0f172a;
-  --brand-accent: #1d4ed8;
-  --brand-accent-hover: #1e40af;
-  --brand-accent-soft: #eff6ff;
+  --status-valid: #15803d;
+  --status-valid-bg: #f0fdf4;
+  --status-valid-border: #bbf7d0;
 
-  --success-text: #047857;
-  --success-bg: #ecfdf5;
-  --success-border: #a7f3d0;
+  --status-invalid: #b91c1c;
+  --status-invalid-bg: #fef2f2;
+  --status-invalid-border: #fecaca;
 
-  --error-text: #b91c1c;
-  --error-bg: #fef2f2;
-  --error-border: #fecaca;
+  --status-warning: #b45309;
+  --status-warning-bg: #fffbeb;
+  --status-warning-border: #fde68a;
 
-  --warning-text: #b45309;
-  --warning-bg: #fffbeb;
-  --warning-border: #fde68a;
+  --status-info: #1d4ed8;
+  --status-info-bg: #eff6ff;
+  --status-info-border: #bfdbfe;
 
-  --info-text: #0369a1;
-  --info-bg: #f0f9ff;
-  --info-border: #bae6fd;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 24px -6px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
-
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-
-  --font-sans: 'Inter', 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, SFMono-Regular, monospace;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 }
 
 *,
@@ -51,32 +51,31 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
-  padding: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: var(--bg-page);
   color: var(--text-primary);
-  font-family: var(--font-sans);
   line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
 a {
-  color: var(--brand-accent);
-  text-decoration: none;
-}
-
-a:hover {
-  text-decoration: underline;
+  color: inherit;
 }
 
 button,
 input,
 textarea,
 select {
-  font-family: inherit;
+  font: inherit;
 }
 
 :focus-visible {
@@ -84,23 +83,26 @@ select {
   outline-offset: 2px;
 }
 
-.app-shell {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.main-content {
-  flex: 1;
-  width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem 1.25rem 3.5rem;
-}
-
 .mono {
-  font-family: var(--font-mono);
-  letter-spacing: 0.015em;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--brand-navy);
+  color: #ffffff;
+  padding: 0.65rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  z-index: 100;
+  border-radius: 0 0 var(--radius-sm) 0;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 0;
 }
 
 .sr-only {
