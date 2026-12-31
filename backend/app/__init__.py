@@ -6,6 +6,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from config import CONFIG_BY_NAME, normalize_database_url
 from app.extensions import cors, db, migrate
+from app.cli import register_cli_commands
 from app.routes import companies_bp, health_bp, imports_bp, llps_bp, stats_bp, validation_bp
 from app.schemas.response import build_error_response
 
@@ -45,6 +46,7 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
     app.register_blueprint(imports_bp)
 
     _register_error_handlers(app)
+    register_cli_commands(app)
 
     @app.after_request
     def _add_security_headers(response):

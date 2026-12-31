@@ -42,4 +42,12 @@ cd backend
 $env:FLASK_APP = "run.py"
 flask db upgrade
 flask db current
+
+# Inspect read-only database record counts & LLP geographic scope
+flask dataset-status
+
+# Reproduce local LLP dataset population safely on an empty PostgreSQL DB (idempotent / non-destructive)
+flask import-llps --file "C:\path\to\llp_master_data.csv"
 ```
+
+> **Note:** Raw datasets (`.csv`, `.xlsx`) and PostgreSQL backups (`.dump`) are intentionally omitted from GitHub; see [`DATASET_AND_GITHUB_AUDIT.md`](DATASET_AND_GITHUB_AUDIT.md) for exact local/Render inventory and reproducible setup details.

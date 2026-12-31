@@ -167,6 +167,9 @@ Update `backend/.env` with your local `DATABASE_URL` (URL-encode special passwor
 ```powershell
 $env:FLASK_APP = "run.py"
 flask db upgrade
+# Optional: inspect counts or import an official local MCA LLP CSV into an empty PostgreSQL DB
+# flask dataset-status
+# flask import-llps --file "C:\path\to\llp_master_data.csv"
 python run.py
 ```
 
