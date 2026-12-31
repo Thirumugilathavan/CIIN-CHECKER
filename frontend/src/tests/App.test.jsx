@@ -11,31 +11,34 @@ vi.mock('../services/api', () => ({
   verifyBulkIdentifiers: vi.fn(),
 }));
 
-describe('CIN & LLPIN Checker public verification platform', () => {
+describe('CIN & LLPIN Checker unified verification platform', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.history.pushState({}, '', '/');
   });
 
-  it('renders a clean public dashboard without internal database or admin import controls', () => {
+  it('renders ONE universal verification section without tabs and without internal admin links', () => {
     render(<App />);
 
     expect(
       screen.getByRole('heading', { name: 'Company verification, made simple.' })
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Verify company and LLP registration details quickly and easily/i)
+      screen.getByRole('heading', { name: 'Verify your company or LLP' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText('Enter CIN or LLPIN. For multiple identifiers, paste one per line.')
     ).toBeInTheDocument();
 
-    expect(screen.getByRole('tab', { name: /Company Verification \(CIN\)/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Bulk Verify/i })).toBeInTheDocument();
+    // No 3-tab selector and only Verify + Clear controls
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
 
-    // Admin/internal jargon must never appear on the public interface
+    // No admin/DB jargon in public interface
     expect(screen.queryByText(/PostgreSQL/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Datasets/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Import History/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/dataset_imports/i)).not.toBeInTheDocument();
   });
 
   it('hides removed /datasets admin route behind 404 page', () => {
@@ -45,57 +48,68 @@ describe('CIN & LLPIN Checker public verification platform', () => {
     expect(screen.getByRole('heading', { name: /404 — Page Not Found/i })).toBeInTheDocument();
   });
 
-  it('blocks empty CIN and empty LLPIN submissions locally and focuses the field', async () => {
+  it('shows live detected identifier counts for single CIN, single LLPIN, and mixed batches', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
 
-    expect(await screen.findByText('Please enter a CIN to continue.')).toBeInTheDocument();
-    expect(cinInput).toHaveAttribute('aria-invalid', 'true');
-    expect(cinInput).toHaveFocus();
-    expect(api.verifyCinLive).not.toHaveBeenCalled();
+    await user.type(input, 'L17110MH1973PLC019786');
+    expect(screen.getByText('1 CIN detected')).toBeInTheDocument();
 
-    // Switch to LLP mode and verify empty validation
-    await user.click(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i }));
-    const llpinInput = screen.getByLabelText(/LLP Identification Number \(LLPIN\)/i);
-    await user.click(screen.getByRole('button', { name: /Verify LLP/i }));
+    await user.clear(input);
+    await user.type(input, 'AAY-4691');
+    expect(screen.getByText('1 LLPIN detected')).toBeInTheDocument();
 
-    expect(await screen.findByText('Please enter an LLPIN to continue.')).toBeInTheDocument();
-    expect(llpinInput).toHaveAttribute('aria-invalid', 'true');
-    expect(llpinInput).toHaveFocus();
-    expect(api.verifyLlpin).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.paste(
+      'L17110MH1973PLC019786\nL22210MH1995PLC084781\nU74999DL2020PTC123456\nAAY-4691; AAA-0016'
+    );
+    expect(screen.getByText('5 identifiers detected: 3 CINs and 2 LLPINs')).toBeInTheDocument();
   });
 
-  it('catches invalid CIN and LLPIN formats client-side before sending API requests', async () => {
+  it('handles empty submission locally without API requests', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
-    await user.type(cinInput, 'INVALIDCIN');
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
 
+    expect(await screen.findByText('Please enter a CIN or LLPIN to continue.')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveFocus();
+    expect(api.verifyCinLive).not.toHaveBeenCalled();
+    expect(api.verifyLlpin).not.toHaveBeenCalled();
+    expect(api.verifyBulkIdentifiers).not.toHaveBeenCalled();
+  });
+
+  it('catches invalid CIN and invalid LLPIN formats client-side before sending API requests', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+
+    // Invalid CIN
+    await user.type(input, 'L17110MH1973');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(
       await screen.findByText('Invalid CIN format. Please enter a valid 21-character CIN.')
     ).toBeInTheDocument();
     expect(api.verifyCinLive).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i }));
-    const llpinInput = screen.getByLabelText(/LLP Identification Number \(LLPIN\)/i);
-    await user.type(llpinInput, '123-ABCD');
-    await user.click(screen.getByRole('button', { name: /Verify LLP/i }));
-
+    // Invalid LLPIN
+    await user.clear(input);
+    await user.type(input, '123-ABCD');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(
       await screen.findByText('Invalid LLPIN format. Please check the characters and format.')
     ).toBeInTheDocument();
     expect(api.verifyLlpin).not.toHaveBeenCalled();
   });
 
-  it('displays official CIN verification details while omitting missing optional fields', async () => {
+  it('automatically verifies single valid CIN and hides empty optional fields', async () => {
     const user = userEvent.setup();
     api.verifyCinLive.mockResolvedValue({
-      success: true,
       original_input: 'l17110mh1973plc019786',
       normalized_identifier: 'L17110MH1973PLC019786',
       identifier_type: 'CIN',
@@ -103,9 +117,6 @@ describe('CIN & LLPIN Checker public verification platform', () => {
       validation_status: 'VALID_FORMAT',
       database_status: 'FOUND',
       lookup_source: 'DATA_GOV_LIVE_API',
-      is_live_api: true,
-      is_fallback: false,
-      api_updated_date: '2023-11-03',
       decoded: {
         listing_indicator: 'L',
         listing_status_label: 'Listed',
@@ -122,21 +133,18 @@ describe('CIN & LLPIN Checker public verification platform', () => {
         company_name: 'RELIANCE INDUSTRIES LIMITED',
         company_status: 'Active',
         listing_status: 'Listed',
-        company_category: 'Company limited by shares',
-        company_class: 'Public',
         roc_code: 'ROC Mumbai',
         registered_state: 'Maharashtra',
         authorized_capital: null,
-        paid_up_capital: null,
       },
       errors: [],
       warnings: [],
     });
 
     render(<App />);
-    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
-    await user.type(cinInput, ' l17110mh1973plc019786 ');
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.type(input, 'l17110mh1973plc019786');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => {
       expect(api.verifyCinLive).toHaveBeenCalledWith(
@@ -148,131 +156,41 @@ describe('CIN & LLPIN Checker public verification platform', () => {
     expect(
       await screen.findByRole('heading', { name: 'RELIANCE INDUSTRIES LIMITED' })
     ).toBeInTheDocument();
-    expect(screen.getByText('ROC Mumbai')).toBeInTheDocument();
+    expect(screen.getByText('Record found')).toBeInTheDocument();
     expect(screen.queryByText('Authorized Capital')).not.toBeInTheDocument();
-    expect(screen.queryByText('Not available')).not.toBeInTheDocument();
   });
 
-  it('handles structurally valid unmapped CIN type without rejecting it and shows No Matching Record', async () => {
-    const user = userEvent.setup();
-    api.verifyCinLive.mockRejectedValue({
-      status: 404,
-      code: 'NOT_FOUND',
-      message: 'No matching record.',
-      payload: {
-        original_input: 'U74999DL2020XYZ123456',
-        normalized_identifier: 'U74999DL2020XYZ123456',
-        identifier_type: 'CIN',
-        format_valid: true,
-        validation_status: 'VALID_FORMAT',
-        database_status: 'NOT_FOUND',
-        lookup_source: 'DATA_GOV_LIVE_API',
-        decoded: {
-          listing_indicator: 'U',
-          listing_status_label: 'Unlisted',
-          industry_code: '74999',
-          state_code: 'DL',
-          state_name: 'Delhi',
-          incorporation_year: 2020,
-          company_type_code: 'XYZ',
-          company_type_description: 'Unmapped company category code',
-          registration_number: '123456',
-        },
-        warnings: [
-          {
-            field: 'Company Type',
-            reason: "Company type code 'XYZ' is not in our descriptive table.",
-          },
-        ],
-        errors: [],
-        record: null,
-      },
-    });
-
-    render(<App />);
-    await user.type(
-      screen.getByLabelText(/Corporate Identification Number \(CIN\)/i),
-      'U74999DL2020XYZ123456'
-    );
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
-
-    expect(await screen.findByText(/No matching record found\./i)).toBeInTheDocument();
-    expect(screen.getByText(/does not mean the company is unregistered/i)).toBeInTheDocument();
-  });
-
-  it('displays clear warning on offline fallback snapshot and friendly message on API failure', async () => {
-    const user = userEvent.setup();
-    api.verifyCinLive.mockResolvedValueOnce({
-      original_input: 'L17110MH1973PLC019786',
-      normalized_identifier: 'L17110MH1973PLC019786',
-      identifier_type: 'CIN',
-      format_valid: true,
-      validation_status: 'VALID_FORMAT',
-      database_status: 'FOUND',
-      lookup_source: 'LOCAL_FALLBACK',
-      is_live_api: false,
-      is_fallback: true,
-      decoded: null,
-      record: {
-        cin: 'L17110MH1973PLC019786',
-        company_name: 'RELIANCE INDUSTRIES LIMITED',
-      },
-      errors: [],
-      warnings: [],
-    });
-
-    render(<App />);
-    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
-    await user.type(cinInput, 'L17110MH1973PLC019786');
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
-
-    expect(await screen.findByText('Offline Fallback Record')).toBeInTheDocument();
-    expect(screen.getByText(/Fallback Snapshot Data:/i)).toBeInTheDocument();
-
-    // Now test API failure state
-    api.verifyCinLive.mockRejectedValueOnce({
-      status: 503,
-      code: 'API_UNAVAILABLE',
-      message: "We couldn't retrieve the company information right now. Please try again shortly.",
-      payload: null,
-    });
-    await user.clear(cinInput);
-    await user.type(cinInput, 'L22210MH1995PLC084781');
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
-
-    expect(
-      await screen.findByText(/We couldn't retrieve the company information right now\./i)
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Try Again/i })).toBeInTheDocument();
-  });
-
-  it('verifies single LLPIN and renders LLP details panel cleanly', async () => {
+  it('displays AAY-4691 with missing LLP name explanation instead of No matching record', async () => {
     const user = userEvent.setup();
     api.verifyLlpin.mockResolvedValue({
-      original_input: 'aay4691',
+      original_input: 'aay-4691',
       normalized_identifier: 'AAY-4691',
       identifier_type: 'LLPIN',
       format_valid: true,
       validation_status: 'VALID_FORMAT',
       database_status: 'FOUND',
-      lookup_source: 'LOCAL_LLP_DATABASE',
+      verification_status: 'NAME_UNAVAILABLE',
+      entity_name_missing: true,
+      lookup_source: 'LOCAL_DATABASE',
       decoded: { prefix: 'AAY', numeric_suffix: '4691' },
       record: {
         llpin: 'AAY-4691',
-        llp_name: 'KONGU TEXTILE LLP',
+        llp_name: null,
         llp_status: 'Active',
+        incorporation_date: '2021-09-06',
         roc_code: 'ROC Coimbatore',
         registered_state: 'Tamil Nadu',
         district: 'Coimbatore',
+        industrial_activity: 'Business Services',
       },
       errors: [],
       warnings: [],
     });
 
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i }));
-    await user.type(screen.getByLabelText(/LLP Identification Number \(LLPIN\)/i), 'aay4691');
-    await user.click(screen.getByRole('button', { name: /Verify LLP/i }));
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.type(input, 'aay-4691');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => {
       expect(api.verifyLlpin).toHaveBeenCalledWith(
@@ -280,137 +198,266 @@ describe('CIN & LLPIN Checker public verification platform', () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) })
       );
     });
+
     expect(
-      await screen.findByRole('heading', { name: 'KONGU TEXTILE LLP' })
+      await screen.findByRole('heading', { name: 'LLP name not available in source dataset' })
     ).toBeInTheDocument();
+    expect(screen.getByText('Record found')).toBeInTheDocument();
+    expect(screen.getByText('Name unavailable')).toBeInTheDocument();
+    expect(screen.getAllByText('Active').length).toBeGreaterThan(0);
     expect(screen.getByText('ROC Coimbatore')).toBeInTheDocument();
-    expect(screen.getByText('Coimbatore')).toBeInTheDocument();
+    expect(screen.queryByText(/No matching record/i)).not.toBeInTheDocument();
+
+    // Test Clear button resets workspace cleanly
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(input).toHaveValue('');
+    expect(screen.queryByText('ROC Coimbatore')).not.toBeInTheDocument();
   });
 
-  it('automatically switches to Bulk Verify when multiple identifiers are pasted into single input', async () => {
+  it('displays No matching LLP record was found for nonexistent LLPIN without Active or Verified status', async () => {
     const user = userEvent.setup();
-    api.verifyBulkIdentifiers.mockResolvedValue({
-      success: true,
-      results: [
-        {
-          original_input: 'L17110MH1973PLC019786',
-          normalized_identifier: 'L17110MH1973PLC019786',
-          identifier_type: 'CIN',
-          format_valid: true,
-          validation_status: 'VALID_FORMAT',
-          database_status: 'FOUND',
-          record: { company_name: 'RELIANCE INDUSTRIES LIMITED', company_status: 'Active' },
-          errors: [],
-          warnings: [],
-        },
-        {
-          original_input: 'L22210MH1995PLC084781',
-          normalized_identifier: 'L22210MH1995PLC084781',
-          identifier_type: 'CIN',
-          format_valid: true,
-          validation_status: 'VALID_FORMAT',
-          database_status: 'FOUND',
-          record: { company_name: 'TATA CONSULTANCY SERVICES LIMITED', company_status: 'Active' },
-          errors: [],
-          warnings: [],
-        },
-      ],
+    api.verifyLlpin.mockRejectedValue({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'No matching record.',
+      payload: {
+        original_input: 'ZZZ-9999',
+        normalized_identifier: 'ZZZ-9999',
+        identifier_type: 'LLPIN',
+        format_valid: true,
+        validation_status: 'VALID_FORMAT',
+        database_status: 'NOT_FOUND',
+        verification_status: 'NO_MATCH',
+        decoded: { prefix: 'ZZZ', numeric_suffix: '9999' },
+        record: null,
+        errors: [],
+        warnings: [],
+      },
     });
 
     render(<App />);
-    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
-    await user.type(cinInput, 'L17110MH1973PLC019786, L22210MH1995PLC084781');
-    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+    await user.type(screen.getByLabelText(/CIN or LLPIN identifier input/i), 'ZZZ-9999');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
 
     expect(
-      await screen.findByText(/Detected 2 identifiers in your input/i)
+      await screen.findByRole('heading', { name: 'No matching LLP record was found.' })
     ).toBeInTheDocument();
-    expect(await screen.findAllByText('RELIANCE INDUSTRIES LIMITED')).not.toHaveLength(0);
-    expect(screen.getAllByText('TATA CONSULTANCY SERVICES LIMITED').length).toBeGreaterThan(0);
+    expect(screen.getByText('No match')).toBeInTheDocument();
+    expect(screen.queryByText('Verified')).not.toBeInTheDocument();
+    expect(screen.queryByText('Record found')).not.toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
   });
 
-  it('handles mixed bulk valid, invalid, not-found, duplicate entries and filters/expands results', async () => {
+  it('allows structurally valid unmapped CIN category and shows API failure retry cleanly', async () => {
     const user = userEvent.setup();
-    api.verifyBulkIdentifiers.mockResolvedValue({
+    api.verifyCinLive.mockRejectedValueOnce({
+      status: 503,
+      code: 'API_UNAVAILABLE',
+      message: "We couldn't retrieve the information right now. Please try again shortly.",
+      payload: null,
+    });
+
+    render(<App />);
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.type(input, 'U74999DL2020XYZ123456');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+    expect(api.verifyCinLive).toHaveBeenCalledWith(
+      'U74999DL2020XYZ123456',
+      expect.any(Object)
+    );
+    expect(
+      await screen.findByText(/We couldn't retrieve the information right now/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Try Again/i })).toBeInTheDocument();
+  });
+
+  it('verifies mixed CINs, LLPINs, AAY-4691, nonexistent, duplicate, and invalid inputs in 6-column table and filters correctly', async () => {
+    const user = userEvent.setup();
+    api.verifyBulkIdentifiers.mockImplementation(async (chunk) => ({
       success: true,
-      results: [
-        {
-          original_input: 'L17110MH1973PLC019786',
-          normalized_identifier: 'L17110MH1973PLC019786',
-          identifier_type: 'CIN',
-          format_valid: true,
-          validation_status: 'VALID_FORMAT',
-          database_status: 'FOUND',
-          record: {
-            cin: 'L17110MH1973PLC019786',
-            company_name: 'RELIANCE INDUSTRIES LIMITED',
-            company_status: 'Active',
-            roc_code: 'ROC Mumbai',
-          },
-          errors: [],
-          warnings: [],
-        },
-        {
-          original_input: 'U74999DL2020PTC999999',
-          normalized_identifier: 'U74999DL2020PTC999999',
-          identifier_type: 'CIN',
+      results: chunk.map((id) => {
+        if (id === 'L17110MH1973PLC019786') {
+          return {
+            original_input: id,
+            normalized_identifier: id,
+            identifier_type: 'CIN',
+            format_valid: true,
+            validation_status: 'VALID_FORMAT',
+            database_status: 'FOUND',
+            record: {
+              cin: id,
+              company_name: 'RELIANCE INDUSTRIES LIMITED',
+              company_status: 'Active',
+              roc_code: 'ROC Mumbai',
+            },
+            errors: [],
+            warnings: [],
+          };
+        }
+        if (id === 'AAY-4691') {
+          return {
+            original_input: id,
+            normalized_identifier: 'AAY-4691',
+            identifier_type: 'LLPIN',
+            format_valid: true,
+            validation_status: 'VALID_FORMAT',
+            database_status: 'FOUND',
+            record: {
+              llpin: 'AAY-4691',
+              llp_name: null,
+              llp_status: 'Active',
+              roc_code: 'ROC Coimbatore',
+              district: 'Coimbatore',
+            },
+            errors: [],
+            warnings: [],
+          };
+        }
+        if (id === 'AAA-0037') {
+          return {
+            original_input: id,
+            normalized_identifier: 'AAA-0037',
+            identifier_type: 'LLPIN',
+            format_valid: true,
+            validation_status: 'VALID_FORMAT',
+            database_status: 'FOUND',
+            record: {
+              llpin: 'AAA-0037',
+              llp_name: 'ART & LOGISTICS (CHENNAI) LLP',
+              llp_status: 'Strike Off',
+            },
+            errors: [],
+            warnings: [],
+          };
+        }
+        return {
+          original_input: id,
+          normalized_identifier: id,
+          identifier_type: 'LLPIN',
           format_valid: true,
           validation_status: 'VALID_FORMAT',
           database_status: 'NOT_FOUND',
           record: null,
           errors: [],
           warnings: [],
-        },
-      ],
-    });
+        };
+      }),
+    }));
 
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: /Bulk Verify/i }));
-    const textarea = screen.getByLabelText(/Multiple CINs or LLPINs/i);
-    await user.type(
-      textarea,
-      'L17110MH1973PLC019786\nl17110mh1973plc019786\nBAD-CIN\nU74999DL2020PTC999999'
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.click(input);
+    await user.paste(
+      'L17110MH1973PLC019786\nl17110mh1973plc019786, AAY-4691; AAA-0037\nZZZ-9999\nBAD-CIN'
     );
-    await user.click(screen.getByRole('button', { name: /Verify Identifiers/i }));
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
 
-    // Deduplicated valid API call sent only once per unique valid CIN
+    // Unique valid identifiers deduplicated into LLP & CIN chunks
     await waitFor(() => {
-      expect(api.verifyBulkIdentifiers).toHaveBeenCalledWith(
-        ['L17110MH1973PLC019786', 'U74999DL2020PTC999999'],
-        expect.objectContaining({ signal: expect.any(AbortSignal) })
-      );
+      expect(api.verifyBulkIdentifiers).toHaveBeenCalledTimes(2);
     });
 
     const summary = await screen.findByRole('region', { name: /Bulk verification summary/i });
-    expect(within(summary).getByText('4')).toBeInTheDocument(); // Total Submitted
-    expect(within(summary).getByText('2')).toBeInTheDocument(); // Verified (2 duplicate rows)
-    expect(within(summary).getByText(/1 duplicate entry note/i)).toBeInTheDocument();
+    expect(within(summary).getByText('6')).toBeInTheDocument(); // Total Submitted
+    expect(within(summary).getByText('4')).toBeInTheDocument(); // Record Found (2 Reliance dupes + AAY-4691 + AAA-0037)
+    expect(within(summary).getByText(/1 duplicate entry/i)).toBeInTheDocument();
 
-    // Filter to Invalid only
+    // 6-column table headers verified
+    const table = screen.getByRole('table');
+    ['Input Identifier', 'Identifier Type', 'Entity Name', 'Verification Status', 'Registration Status', 'Action'].forEach(
+      (header) => {
+        expect(within(table).getByRole('columnheader', { name: header })).toBeInTheDocument();
+      }
+    );
+
+    // Check AAY-4691 displays missing-name text + Record found + Active + View Details
+    expect(within(table).getByText('LLP name not available in source dataset')).toBeInTheDocument();
+    // Check Strike Off LLP shows Record found + Strike Off independently
+    expect(within(table).getByText('ART & LOGISTICS (CHENNAI) LLP')).toBeInTheDocument();
+    expect(within(table).getByText('Strike Off')).toBeInTheDocument();
+    // Check nonexistent LLP shows No match + no View Details button (only 4 records exist -> 4 View Details buttons in desktop table)
+    expect(within(table).getByText('No matching LLP record was found.')).toBeInTheDocument();
+    expect(within(table).getAllByRole('button', { name: /View Details/i })).toHaveLength(4);
+
+    // Expand AAY-4691 View Details
+    await user.click(within(table).getAllByRole('button', { name: /View Details/i })[2]);
+    expect(await screen.findByText('ROC Coimbatore')).toBeInTheDocument();
+
+    // Test status filtering
+    await user.click(screen.getByRole('button', { name: 'Verified / Record found' }));
+    expect(screen.getByText(/Showing 4 of 6 submitted identifiers/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'No Match' }));
+    expect(screen.getByText(/Showing 1 of 6 submitted identifiers/i)).toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: 'Invalid' }));
-    expect(screen.getByText(/Showing 1 of 4 submitted identifiers/i)).toBeInTheDocument();
-
-    // Reset filter and open View Details on first row
-    await user.click(screen.getByRole('button', { name: 'All' }));
-    const viewButtons = screen.getAllByRole('button', { name: /View Details/i });
-    await user.click(viewButtons[0]);
-    expect(await screen.findByText('ROC Mumbai')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 6 submitted identifiers/i)).toBeInTheDocument();
   });
 
-  it('rejects oversized bulk batch (>250 identifiers) without truncating input or calling API', async () => {
+  it('rejects oversized input (>250 identifiers) without truncating text or calling API', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: /Bulk Verify/i }));
 
-    const hugeList = Array.from({ length: 252 }, (_, i) => `AAY-${1000 + i}`).join('\n');
-    const textarea = screen.getByLabelText(/Multiple CINs or LLPINs/i);
-    // Use fireEvent/user paste to avoid slow typing 252 lines
-    await user.click(textarea);
+    const hugeList = Array.from({ length: 255 }, (_, i) => `AAY-${1000 + i}`).join('\n');
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+    await user.click(input);
     await user.paste(hugeList);
-    await user.click(screen.getByRole('button', { name: /Verify Identifiers/i }));
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
 
-    expect(await screen.findByText(/exceeding the batch limit of 250/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Maximum batch limit exceeded \(255 \/ 250\)/i)).toBeInTheDocument();
     expect(api.verifyBulkIdentifiers).not.toHaveBeenCalled();
-    expect(textarea.value.split('\n')).toHaveLength(252);
+    expect(input.value.split('\n')).toHaveLength(255);
+  });
+
+  it('verifies multiple CINs only, multiple LLPINs only, and offline fallback warning cleanly', async () => {
+    const user = userEvent.setup();
+    api.verifyBulkIdentifiers.mockImplementation(async (chunk) => ({
+      success: true,
+      results: chunk.map((id) =>
+        id.startsWith('L')
+          ? {
+              original_input: id,
+              normalized_identifier: id,
+              identifier_type: 'CIN',
+              format_valid: true,
+              database_status: 'FOUND',
+              lookup_source: 'LOCAL_FALLBACK',
+              is_fallback: true,
+              record: { company_name: `COMPANY ${id}`, company_status: 'Active' },
+              errors: [],
+              warnings: [],
+            }
+          : {
+              original_input: id,
+              normalized_identifier: id,
+              identifier_type: 'LLPIN',
+              format_valid: true,
+              database_status: 'FOUND',
+              lookup_source: 'LOCAL_DATABASE',
+              record: { llp_name: `ENTITY ${id}`, llp_status: 'Active' },
+              errors: [],
+              warnings: [],
+            }
+      ),
+    }));
+
+    render(<App />);
+    const input = screen.getByLabelText(/CIN or LLPIN identifier input/i);
+
+    // Multiple CINs only (including fallback snapshot indicator)
+    await user.click(input);
+    await user.paste('L17110MH1973PLC019786\nL22210MH1995PLC084781');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await screen.findAllByText('COMPANY L17110MH1973PLC019786')).not.toHaveLength(0);
+    expect(screen.getAllByText('Fallback snapshot').length).toBeGreaterThanOrEqual(2);
+
+    // Clear and run Multiple LLPINs only
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(input);
+    await user.paste('AAA-0016\nAAA-0035');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await screen.findAllByText('ENTITY AAA-0016')).not.toHaveLength(0);
+    expect(screen.getAllByText('ENTITY AAA-0035').length).toBeGreaterThan(0);
   });
 });

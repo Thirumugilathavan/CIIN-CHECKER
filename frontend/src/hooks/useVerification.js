@@ -6,15 +6,13 @@ import {
 } from '../services/api';
 import {
   annotateDuplicates,
-  EXAMPLE_IDENTIFIERS,
   MAX_BULK_IDENTIFIERS,
 } from '../utils/formatters';
 import {
-  parseSmartIdentifiers,
+  summarizeDetectedInput,
   validateAnyIdentifierLocal,
-  validateCinLocal,
-  validateLlpinLocal,
 } from '../utils/validators';
+import { getVerificationMeta } from '../utils/verificationStatus';
 
 const CIN_CHUNK_SIZE = 5;
 const LLPIN_CHUNK_SIZE = 50;
@@ -27,120 +25,193 @@ function chunkArray(arr, size) {
   return chunks;
 }
 
-export function useVerification(initialMode = 'CIN') {
-  const [activeMode, setActiveMode] = useState(initialMode);
+export function useVerification() {
+  const [inputText, setInputText] = useState('');
+  const [fieldError, setFieldError] = useState(null);
+  const [submissionType, setSubmissionType] = useState(null); // 'SINGLE' | 'BULK' | null
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(null);
 
-  // Single Verification State
-  const [singleInput, setSingleInput] = useState('');
-  const [singleFieldError, setSingleFieldError] = useState(null);
   const [singleResult, setSingleResult] = useState(null);
   const [singleApiError, setSingleApiError] = useState(null);
-  const [singleLoading, setSingleLoading] = useState(false);
-
-  // Bulk Verification State
-  const [bulkText, setBulkText] = useState('');
-  const [bulkFieldError, setBulkFieldError] = useState(null);
-  const [bulkNotice, setBulkNotice] = useState(null);
   const [bulkResults, setBulkResults] = useState([]);
-  const [hasSubmittedBulk, setHasSubmittedBulk] = useState(false);
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState(null);
 
-  const singleAbortRef = useRef(null);
-  const bulkAbortRef = useRef(null);
+  const abortRef = useRef(null);
 
-  const parsedBulkTokens = useMemo(() => parseSmartIdentifiers(bulkText), [bulkText]);
+  const detection = useMemo(() => summarizeDetectedInput(inputText), [inputText]);
 
   const bulkSummary = useMemo(() => {
     const total = bulkResults.length;
-    const verified = bulkResults.filter((item) => item.database_status === 'FOUND').length;
-    const fallbackCount = bulkResults.filter(
-      (item) => item.database_status === 'FOUND' && (item.is_fallback || item.lookup_source === 'LOCAL_FALLBACK')
-    ).length;
-    const invalid = bulkResults.filter((item) => !item.format_valid).length;
-    const failed = bulkResults.filter(
-      (item) => item.format_valid && item.database_status === 'API_ERROR'
-    ).length;
-    const notFound = bulkResults.filter(
-      (item) => item.format_valid && item.database_status === 'NOT_FOUND'
-    ).length;
+    let verified = 0;
+    let nameUnavailableCount = 0;
+    let fallbackCount = 0;
+    let invalid = 0;
+    let notFound = 0;
+    let failed = 0;
 
-    const uniqueKeys = new Set(
-      bulkResults.map((r) => r.normalized_identifier || String(r.original_input || '').trim().toUpperCase())
-    );
-    const duplicateRows = Math.max(0, total - uniqueKeys.size);
+    const uniqueKeys = new Set();
+
+    for (const item of bulkResults) {
+      const key =
+        item.normalized_identifier || String(item.original_input || '').trim().toUpperCase();
+      uniqueKeys.add(key);
+
+      const meta = getVerificationMeta(item);
+      if (meta.code === 'RECORD_FOUND') {
+        verified += 1;
+        if (meta.isFallback) fallbackCount += 1;
+      } else if (meta.code === 'NAME_UNAVAILABLE') {
+        verified += 1;
+        nameUnavailableCount += 1;
+        if (meta.isFallback) fallbackCount += 1;
+      } else if (meta.code === 'INVALID_INPUT') {
+        invalid += 1;
+      } else if (meta.code === 'LOOKUP_FAILED') {
+        failed += 1;
+      } else if (meta.code === 'NO_MATCH') {
+        notFound += 1;
+      }
+    }
 
     return {
       total,
       verified,
+      nameUnavailableCount,
       fallbackCount,
       invalid,
       notFound,
       failed,
-      duplicateRows,
+      duplicateRows: Math.max(0, total - uniqueKeys.size),
     };
   }, [bulkResults]);
 
-  const cancelSingleRequest = useCallback(() => {
-    if (singleAbortRef.current) {
-      singleAbortRef.current.abort();
-      singleAbortRef.current = null;
+  const cancelActive = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
     }
+    setLoading(false);
   }, []);
 
-  const cancelBulkVerification = useCallback(() => {
-    if (bulkAbortRef.current) {
-      bulkAbortRef.current.abort();
-      bulkAbortRef.current = null;
-    }
-    setBulkLoading(false);
-  }, []);
-
-  const switchMode = useCallback(
-    (nextMode) => {
-      if (nextMode === activeMode) return;
-      cancelSingleRequest();
-      setActiveMode(nextMode);
-      setSingleFieldError(null);
+  const clearAll = useCallback(
+    (inputRef = null) => {
+      cancelActive();
+      setInputText('');
+      setFieldError(null);
+      setSubmissionType(null);
+      setSingleResult(null);
       setSingleApiError(null);
-      setBulkFieldError(null);
-      if (nextMode !== 'BULK') {
-        setBulkNotice(null);
-      }
-      if (nextMode === 'CIN' || nextMode === 'LLPIN') {
-        setSingleResult(null);
-      }
+      setBulkResults([]);
+      setProgress(null);
+      inputRef?.current?.focus();
     },
-    [activeMode, cancelSingleRequest]
+    [cancelActive]
   );
 
-  const runBulkVerification = useCallback(
-    async (explicitTokens = null, textareaRef = null) => {
-      const tokens = explicitTokens ?? parsedBulkTokens;
+  const submitVerification = useCallback(
+    async (inputRef = null) => {
+      const { tokens } = detection;
 
       if (tokens.length === 0) {
-        setBulkFieldError('Please enter at least one CIN or LLPIN to continue.');
-        textareaRef?.current?.focus();
+        setFieldError({
+          headline: 'Please enter a CIN or LLPIN to continue.',
+          reason:
+            'Enter a 21-character CIN (e.g., L17110MH1973PLC019786) or an LLPIN (e.g., AAA-1234), or paste multiple identifiers.',
+          remediation: null,
+        });
+        inputRef?.current?.focus();
         return;
       }
 
       if (tokens.length > MAX_BULK_IDENTIFIERS) {
-        setBulkFieldError(
-          `Your submission contains ${tokens.length} identifiers, exceeding the batch limit of ${MAX_BULK_IDENTIFIERS}. Please split your input into smaller batches and try again.`
-        );
-        textareaRef?.current?.focus();
+        setFieldError({
+          headline: `Maximum batch limit exceeded (${tokens.length} / ${MAX_BULK_IDENTIFIERS}).`,
+          reason: `You entered ${tokens.length} identifiers, which exceeds the maximum supported batch size of ${MAX_BULK_IDENTIFIERS} identifiers per request.`,
+          remediation: `Your input has not been truncated. Please split your list into batches of up to ${MAX_BULK_IDENTIFIERS} identifiers and try again.`,
+        });
+        inputRef?.current?.focus();
         return;
       }
 
-      cancelBulkVerification();
+      // Single-identifier smart route
+      if (tokens.length === 1) {
+        const localCheck = validateAnyIdentifierLocal(tokens[0]);
+        if (!localCheck.format_valid) {
+          const exampleHint =
+            localCheck.identifier_type === 'CIN'
+              ? 'Expected format example: L17110MH1973PLC019786'
+              : localCheck.identifier_type === 'LLPIN'
+                ? 'Expected format example: AAA-1234'
+                : 'Expected examples: L17110MH1973PLC019786 (CIN) or AAA-1234 (LLPIN)';
+
+          setFieldError({
+            headline:
+              localCheck.headlineError ||
+              'Invalid identifier format. Please enter a valid CIN or LLPIN.',
+            reason: localCheck.errors?.[0]?.reason || null,
+            remediation: exampleHint,
+          });
+          inputRef?.current?.focus();
+          return;
+        }
+
+        cancelActive();
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        setFieldError(null);
+        setBulkResults([]);
+        setProgress(null);
+        setSingleResult(null);
+        setSingleApiError(null);
+        setSubmissionType('SINGLE');
+        setLoading(true);
+
+        try {
+          const data =
+            localCheck.identifier_type === 'CIN'
+              ? await verifyCinLive(localCheck.normalized_identifier, { signal: controller.signal })
+              : await verifyLlpin(localCheck.normalized_identifier, { signal: controller.signal });
+          setSingleResult(data);
+        } catch (err) {
+          if (err.cancelled) {
+            return;
+          }
+          if (err.payload && typeof err.payload === 'object' && 'validation_status' in err.payload) {
+            setSingleResult(err.payload);
+            if (err.status >= 500 || err.status === 429 || err.payload.database_status === 'API_ERROR') {
+              setSingleApiError(
+                err.payload.message ||
+                  err.message ||
+                  "We couldn't retrieve the information right now. Please try again shortly."
+              );
+            }
+          } else {
+            setSingleApiError(
+              err.message ||
+                "We couldn't retrieve the information right now. Please try again shortly."
+            );
+          }
+        } finally {
+          if (abortRef.current === controller) {
+            abortRef.current = null;
+            setLoading(false);
+          }
+        }
+        return;
+      }
+
+      // Multi-identifier smart bulk route (mixed CINs, LLPINs, duplicates, and invalids)
+      cancelActive();
       const controller = new AbortController();
-      bulkAbortRef.current = controller;
+      abortRef.current = controller;
 
-      setBulkFieldError(null);
-      setBulkLoading(true);
-      setHasSubmittedBulk(true);
+      setFieldError(null);
+      setSingleResult(null);
+      setSingleApiError(null);
+      setSubmissionType('BULK');
+      setLoading(true);
 
-      // Step 1: Validate every identifier locally and deduplicate unique valid lookups
       const localValidated = tokens.map((token) => validateAnyIdentifierLocal(token));
       const uniqueCins = [];
       const uniqueLlpins = [];
@@ -163,7 +234,6 @@ export function useVerification(initialMode = 'CIN') {
       const allChunks = [...llpinChunks, ...cinChunks];
       const totalUnique = uniqueCins.length + uniqueLlpins.length;
 
-      // Map of normalized identifier -> server result
       const serverResultsByKey = new Map();
 
       const buildCurrentRows = () =>
@@ -173,6 +243,7 @@ export function useVerification(initialMode = 'CIN') {
               return {
                 ...localItem,
                 database_status: 'NOT_CHECKED',
+                verification_status: 'INVALID_INPUT',
                 lookup_source: 'NONE',
                 message: localItem.errors?.[0]?.reason || 'Invalid identifier format.',
                 record: null,
@@ -197,14 +268,14 @@ export function useVerification(initialMode = 'CIN') {
 
       if (allChunks.length === 0) {
         setBulkResults(buildCurrentRows());
-        setBulkProgress(null);
-        setBulkLoading(false);
+        setProgress(null);
+        setLoading(false);
         return;
       }
 
       let completedChunks = 0;
       let processedUnique = 0;
-      setBulkProgress({
+      setProgress({
         completedChunks: 0,
         totalChunks: allChunks.length,
         processedUnique: 0,
@@ -222,7 +293,8 @@ export function useVerification(initialMode = 'CIN') {
           try {
             const response = await verifyBulkIdentifiers(chunk, { signal: controller.signal });
             for (const item of response.results || []) {
-              const key = item.normalized_identifier || String(item.original_input || '').trim().toUpperCase();
+              const key =
+                item.normalized_identifier || String(item.original_input || '').trim().toUpperCase();
               serverResultsByKey.set(key, item);
             }
           } catch (err) {
@@ -235,9 +307,12 @@ export function useVerification(initialMode = 'CIN') {
               serverResultsByKey.set(key, {
                 ...localFallbackItem,
                 database_status: 'API_ERROR',
+                verification_status: 'LOOKUP_FAILED',
                 lookup_source: 'API_ERROR',
                 error_type: err.code || 'SERVICE_UNAVAILABLE',
-                message: err.message || "We couldn't retrieve this information right now. Please try again shortly.",
+                message:
+                  err.message ||
+                  "We couldn't retrieve this information right now. Please try again shortly.",
                 record: null,
               });
             }
@@ -245,7 +320,7 @@ export function useVerification(initialMode = 'CIN') {
 
           completedChunks += 1;
           processedUnique += chunk.length;
-          setBulkProgress({
+          setProgress({
             completedChunks,
             totalChunks: allChunks.length,
             processedUnique,
@@ -255,160 +330,30 @@ export function useVerification(initialMode = 'CIN') {
           setBulkResults(buildCurrentRows());
         }
       } finally {
-        if (bulkAbortRef.current === controller) {
-          bulkAbortRef.current = null;
-          setBulkLoading(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setLoading(false);
         }
       }
     },
-    [cancelBulkVerification, parsedBulkTokens]
+    [cancelActive, detection]
   );
-
-  const submitSingle = useCallback(
-    async (inputRef = null) => {
-      const trimmed = singleInput.trim();
-      if (!trimmed) {
-        setSingleResult(null);
-        setSingleApiError(null);
-        setSingleFieldError({
-          headline:
-            activeMode === 'CIN'
-              ? 'Please enter a CIN to continue.'
-              : 'Please enter an LLPIN to continue.',
-          reason:
-            activeMode === 'CIN'
-              ? 'Enter a 21-character Corporate Identification Number (e.g., L17110MH1973PLC019786).'
-              : 'Enter a domestic LLP Identification Number (e.g., AAA-1234).',
-        });
-        inputRef?.current?.focus();
-        return;
-      }
-
-      // Smart multi-identifier detection: switch smoothly to bulk mode if multiple inputs pasted!
-      const tokens = parseSmartIdentifiers(singleInput);
-      if (tokens.length > 1) {
-        const joined = tokens.join('\n');
-        setBulkText(joined);
-        setActiveMode('BULK');
-        setSingleFieldError(null);
-        setSingleApiError(null);
-        setBulkNotice(
-          `Detected ${tokens.length} identifiers in your input — verifying each identifier separately.`
-        );
-        await runBulkVerification(tokens);
-        return;
-      }
-
-      const candidate = tokens[0] || trimmed;
-      const localCheck =
-        activeMode === 'CIN' ? validateCinLocal(candidate) : validateLlpinLocal(candidate);
-
-      if (!localCheck.format_valid) {
-        setSingleResult(null);
-        setSingleApiError(null);
-        setSingleFieldError({
-          headline: localCheck.headlineError,
-          reason: localCheck.errors?.[0]?.reason,
-          remediation: localCheck.errors?.[0]?.remediation,
-        });
-        inputRef?.current?.focus();
-        return;
-      }
-
-      cancelSingleRequest();
-      const controller = new AbortController();
-      singleAbortRef.current = controller;
-
-      setSingleFieldError(null);
-      setSingleApiError(null);
-      setSingleResult(null);
-      setSingleLoading(true);
-
-      try {
-        const data =
-          activeMode === 'CIN'
-            ? await verifyCinLive(localCheck.normalized_identifier, { signal: controller.signal })
-            : await verifyLlpin(localCheck.normalized_identifier, { signal: controller.signal });
-        setSingleResult(data);
-      } catch (err) {
-        if (err.cancelled) {
-          return;
-        }
-        if (err.payload && typeof err.payload === 'object' && 'validation_status' in err.payload) {
-          setSingleResult(err.payload);
-          if (err.status >= 500 || err.status === 429 || err.payload.database_status === 'API_ERROR') {
-            setSingleApiError(
-              err.payload.message ||
-                err.message ||
-                "We couldn't retrieve the company information right now. Please try again shortly."
-            );
-          }
-        } else {
-          setSingleApiError(
-            err.message || "We couldn't retrieve the company information right now. Please try again shortly."
-          );
-        }
-      } finally {
-        if (singleAbortRef.current === controller) {
-          singleAbortRef.current = null;
-          setSingleLoading(false);
-        }
-      }
-    },
-    [activeMode, cancelSingleRequest, runBulkVerification, singleInput]
-  );
-
-  const loadBulkExamples = useCallback(() => {
-    setBulkText(EXAMPLE_IDENTIFIERS);
-    setBulkFieldError(null);
-    setBulkNotice(null);
-  }, []);
-
-  const clearBulk = useCallback(() => {
-    cancelBulkVerification();
-    setBulkText('');
-    setBulkResults([]);
-    setHasSubmittedBulk(false);
-    setBulkFieldError(null);
-    setBulkNotice(null);
-    setBulkProgress(null);
-  }, [cancelBulkVerification]);
-
-  const clearSingle = useCallback(() => {
-    cancelSingleRequest();
-    setSingleInput('');
-    setSingleFieldError(null);
-    setSingleResult(null);
-    setSingleApiError(null);
-    setSingleLoading(false);
-  }, [cancelSingleRequest]);
 
   return {
-    activeMode,
-    switchMode,
-    singleInput,
-    setSingleInput,
-    singleFieldError,
-    setSingleFieldError,
+    inputText,
+    setInputText,
+    detection,
+    fieldError,
+    setFieldError,
+    submissionType,
+    loading,
+    progress,
     singleResult,
     singleApiError,
-    singleLoading,
-    submitSingle,
-    clearSingle,
-    bulkText,
-    setBulkText,
-    parsedBulkTokens,
-    bulkFieldError,
-    setBulkFieldError,
-    bulkNotice,
     bulkResults,
     bulkSummary,
-    bulkProgress,
-    bulkLoading,
-    hasSubmittedBulk,
-    runBulkVerification,
-    cancelBulkVerification,
-    loadBulkExamples,
-    clearBulk,
+    submitVerification,
+    cancelActive,
+    clearAll,
   };
 }

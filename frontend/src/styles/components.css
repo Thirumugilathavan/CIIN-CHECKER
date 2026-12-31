@@ -239,6 +239,24 @@
   font-size: 1.08rem;
 }
 
+.missing-name-heading {
+  font-style: italic;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.missing-name-text {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.status-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
 .entity-id-line {
   display: flex;
   flex-wrap: wrap;

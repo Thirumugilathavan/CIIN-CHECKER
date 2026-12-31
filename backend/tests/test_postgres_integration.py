@@ -87,6 +87,25 @@ def test_live_postgres_end_to_end_read_flows():
     assert export_llp.status_code == 200
     assert "text/csv" in export_llp.content_type
 
+    # Explicit PostgreSQL verification for real MCA null-name record AAY-4691 vs nonexistent LLPIN
+    aay_res = client.get("/api/v1/llps/AAY-4691")
+    assert aay_res.status_code == 200
+    aay_data = aay_res.get_json()
+    assert aay_data["database_status"] == "FOUND"
+    assert aay_data["verification_status"] == "NAME_UNAVAILABLE"
+    assert aay_data["entity_name_missing"] is True
+    assert aay_data["record"]["llpin"] == "AAY-4691"
+    assert aay_data["record"]["llp_name"] is None
+    assert aay_data["record"]["llp_status"] == "Active"
+    assert aay_data["record"]["district"] == "Coimbatore"
+
+    miss_res = client.get("/api/v1/llps/ZZZ-9999")
+    assert miss_res.status_code == 404
+    miss_data = miss_res.get_json()
+    assert miss_data["database_status"] == "NOT_FOUND"
+    assert miss_data["verification_status"] == "NO_MATCH"
+    assert miss_data["record"] is None
+
 
 def test_isolated_rollback_company_and_llp_upsert_without_modifying_real_db(monkeypatch):
     """Verify real PostgreSQL upsert, duplicate skipping, and rollback isolation."""

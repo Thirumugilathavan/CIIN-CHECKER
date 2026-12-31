@@ -1,4 +1,4 @@
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import { useVerification } from './hooks/useVerification';
 import GuidePage from './pages/GuidePage';
@@ -6,7 +6,7 @@ import NotFound from './pages/NotFound';
 import VerifyPage from './pages/VerifyPage';
 
 export default function App() {
-  const verification = useVerification('CIN');
+  const verification = useVerification();
 
   return (
     <BrowserRouter>
@@ -20,10 +20,7 @@ export default function App() {
         <main id="main-content" className="page-container">
           <Routes>
             <Route path="/" element={<VerifyPage verification={verification} />} />
-            <Route
-              path="/bulk"
-              element={<VerifyPage verification={verification} forcedMode="BULK" />}
-            />
+            <Route path="/bulk" element={<Navigate to="/" replace />} />
             <Route path="/guide" element={<GuidePage />} />
             <Route path="/about" element={<GuidePage />} />
             <Route path="*" element={<NotFound />} />
@@ -38,10 +35,7 @@ export default function App() {
             </div>
             <div className="footer-links-row">
               <Link to="/" className="footer-link">
-                Verify Identifier
-              </Link>
-              <Link to="/bulk" className="footer-link">
-                Bulk Verify
+                Verify
               </Link>
               <Link to="/guide" className="footer-link">
                 Format Guide

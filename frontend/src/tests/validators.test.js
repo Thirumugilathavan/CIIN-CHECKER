@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseSmartIdentifiers,
+  summarizeDetectedInput,
   validateAnyIdentifierLocal,
   validateCinLocal,
   validateLlpinLocal,
@@ -102,5 +103,21 @@ describe('validateAnyIdentifierLocal', () => {
     const unknown = validateAnyIdentifierLocal('NOTANID');
     expect(unknown.identifier_type).toBe('UNKNOWN');
     expect(unknown.format_valid).toBe(false);
+  });
+});
+
+describe('summarizeDetectedInput', () => {
+  it('formats live detection labels for single, mixed, and invalid inputs', () => {
+    expect(summarizeDetectedInput('')).toMatchObject({ total: 0, summaryLabel: null });
+    expect(summarizeDetectedInput('L17110MH1973PLC019786').summaryLabel).toBe('1 CIN detected');
+    expect(summarizeDetectedInput('AAY-4691').summaryLabel).toBe('1 LLPIN detected');
+    expect(
+      summarizeDetectedInput(
+        'L17110MH1973PLC019786\nL22210MH1995PLC084781\nU74999DL2020PTC123456\nAAY-4691, AAA-0016'
+      ).summaryLabel
+    ).toBe('5 identifiers detected: 3 CINs and 2 LLPINs');
+    expect(
+      summarizeDetectedInput('L17110MH1973PLC019786, AAY-4691, BAD-1').summaryLabel
+    ).toBe('3 identifiers detected: 1 CIN, 1 LLPIN, and 1 invalid');
   });
 });

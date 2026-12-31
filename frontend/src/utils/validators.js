@@ -426,3 +426,76 @@ export function parseSmartIdentifiers(rawText) {
 
   return tokens;
 }
+
+/**
+ * Inspect live textarea contents and build a clear human-readable count & type summary
+ * (e.g., "1 CIN detected", "1 LLPIN detected", "5 identifiers detected: 3 CINs and 2 LLPINs").
+ */
+export function summarizeDetectedInput(rawText) {
+  const tokens = parseSmartIdentifiers(rawText);
+  const total = tokens.length;
+
+  if (total === 0) {
+    return {
+      tokens,
+      total: 0,
+      cinCount: 0,
+      llpinCount: 0,
+      invalidCount: 0,
+      summaryLabel: null,
+    };
+  }
+
+  let cinCount = 0;
+  let llpinCount = 0;
+  let invalidCount = 0;
+
+  for (const token of tokens) {
+    const check = validateAnyIdentifierLocal(token);
+    if (check.format_valid && check.identifier_type === 'CIN') {
+      cinCount += 1;
+    } else if (check.format_valid && check.identifier_type === 'LLPIN') {
+      llpinCount += 1;
+    } else {
+      invalidCount += 1;
+    }
+  }
+
+  if (total === 1) {
+    if (cinCount === 1) {
+      return { tokens, total, cinCount, llpinCount, invalidCount, summaryLabel: '1 CIN detected' };
+    }
+    if (llpinCount === 1) {
+      return { tokens, total, cinCount, llpinCount, invalidCount, summaryLabel: '1 LLPIN detected' };
+    }
+    const singleCheck = validateAnyIdentifierLocal(tokens[0]);
+    const label =
+      singleCheck.identifier_type === 'CIN'
+        ? '1 CIN detected (check format)'
+        : singleCheck.identifier_type === 'LLPIN'
+          ? '1 LLPIN detected (check format)'
+          : '1 identifier detected (check format)';
+    return { tokens, total, cinCount, llpinCount, invalidCount, summaryLabel: label };
+  }
+
+  const parts = [];
+  if (cinCount > 0) parts.push(`${cinCount} ${cinCount === 1 ? 'CIN' : 'CINs'}`);
+  if (llpinCount > 0) parts.push(`${llpinCount} ${llpinCount === 1 ? 'LLPIN' : 'LLPINs'}`);
+  if (invalidCount > 0) parts.push(`${invalidCount} invalid`);
+
+  const joined =
+    parts.length === 2
+      ? `${parts[0]} and ${parts[1]}`
+      : parts.length > 2
+        ? `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`
+        : parts[0] || '';
+
+  return {
+    tokens,
+    total,
+    cinCount,
+    llpinCount,
+    invalidCount,
+    summaryLabel: `${total} identifiers detected: ${joined}`,
+  };
+}

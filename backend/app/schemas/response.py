@@ -14,6 +14,8 @@ def build_validation_item_response(
 
     if not format_valid:
         database_status = "NOT_CHECKED"
+        verification_status = "INVALID_INPUT"
+        entity_name_missing = False
         first_error = (
             validation_result["errors"][0]["reason"]
             if validation_result["errors"]
@@ -23,16 +25,23 @@ def build_validation_item_response(
         lookup_source = "NONE"
     elif record is not None:
         database_status = "FOUND"
+        raw_name = (record.get("company_name") or record.get("llp_name") or "").strip()
+        entity_name_missing = not bool(raw_name)
+        verification_status = "NAME_UNAVAILABLE" if entity_name_missing else "RECORD_FOUND"
         lookup_source = meta.get("lookup_source") or "LOCAL_DATABASE"
         message = meta.get("message") or "Matching record found in the local dataset."
     else:
+        entity_name_missing = False
         lookup_source = meta.get("lookup_source") or "LOCAL_DATABASE"
         if lookup_source == "API_ERROR":
             database_status = "API_ERROR"
+            verification_status = "LOOKUP_FAILED"
         elif lookup_source == "SKIPPED_BULK_LIMIT":
             database_status = "NOT_CHECKED"
+            verification_status = "INVALID_INPUT"
         else:
             database_status = "NOT_FOUND"
+            verification_status = "NO_MATCH"
         message = meta.get("message") or NOT_FOUND_MESSAGE
 
     return {
@@ -41,6 +50,8 @@ def build_validation_item_response(
         "identifier_type": validation_result["identifier_type"],
         "format_valid": format_valid,
         "validation_status": validation_result["validation_status"],
+        "verification_status": verification_status,
+        "entity_name_missing": entity_name_missing,
         "database_status": database_status,
         "lookup_source": lookup_source,
         "error_type": meta.get("error_type"),

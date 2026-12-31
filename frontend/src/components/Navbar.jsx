@@ -38,14 +38,7 @@ export default function Navbar() {
             className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
             onClick={() => setMenuOpen(false)}
           >
-            Verify Identifier
-          </NavLink>
-          <NavLink
-            to="/bulk"
-            className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
-            onClick={() => setMenuOpen(false)}
-          >
-            Bulk Verify
+            Verify
           </NavLink>
           <NavLink
             to="/guide"

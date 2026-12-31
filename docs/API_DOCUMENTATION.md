@@ -45,6 +45,8 @@ Validates mixed CIN/LLPIN/unknown inputs, deduplicates live company lookups conc
 
 ### Statuses Returned per Item
 - `validation_status`: `VALID_FORMAT` | `INVALID_FORMAT` | `UNKNOWN_IDENTIFIER`
+- `verification_status`: `RECORD_FOUND` | `NAME_UNAVAILABLE` | `NO_MATCH` | `INVALID_INPUT` | `LOOKUP_FAILED`
+- `entity_name_missing`: boolean (`true` when the record matched in PostgreSQL/API but source name is `NULL`/blank, e.g., `AAY-4691`)
 - `database_status`: `FOUND` | `NOT_FOUND` | `NOT_CHECKED` | `API_ERROR`
 - `error_type` (on `API_ERROR` / upstream failure): `API_TIMEOUT` | `RATE_LIMITED` | `UNEXPECTED_API_RESPONSE` | `API_UNAVAILABLE` | `API_CONFIG_ERROR`
 - When `NOT_FOUND` on CIN, `message` notes no match was found in the `data.gov.in` snapshot without claiming non-existence on live MCA portals.
@@ -88,7 +90,7 @@ Returns live PostgreSQL-derived counts and distributions:
 
 ## 6. Backend Administrative Endpoints (Dataset Sources & Import Operations)
 
-> Note: Administrative dataset management and diagnostics are intentionally kept out of the public React web frontend (`/`, `/bulk`, `/guide`) and retained strictly as protected backend API endpoints.
+> Note: Administrative dataset management and diagnostics are intentionally kept out of the public React web frontend (`/`, `/guide`) and retained strictly as protected backend API endpoints.
 
 - **`GET /api/v1/sources`**: Lists all `data_sources` with `company_count` and `llp_count`.
 - **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`), including `rejected_count`, `progress_percent`, `current_offset`, and `failed_batches_count`.

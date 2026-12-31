@@ -203,128 +203,72 @@
   color: var(--text-primary);
 }
 
-/* Verification Mode Segmented Controls */
-.mode-tabs {
-  display: inline-flex;
+/* Universal Verification Card Header & Controls */
+.verify-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.35rem;
-  padding: 0.35rem;
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
-  margin-bottom: 1.35rem;
-  width: 100%;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.05rem;
 }
 
-.mode-tab {
-  flex: 1 1 180px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.65rem 0.9rem;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  min-height: 42px;
-}
-
-.mode-tab:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.65);
-}
-
-.mode-tab--active {
-  background: #ffffff;
+.verify-card-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--brand-navy);
-  border-color: var(--border-default);
-  box-shadow: var(--shadow-xs);
 }
 
-/* Verification Form Inputs */
+.verify-card-desc {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
 .verify-form {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
 }
 
-.verify-field-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.verify-label {
-  font-size: 0.92rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .verify-format-badge {
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--brand-navy);
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-radius: 999px;
-  padding: 0.18rem 0.62rem;
+  padding: 0.26rem 0.72rem;
+  white-space: nowrap;
 }
 
-.single-input-row {
+.verify-format-badge--limit-error {
+  color: var(--status-invalid);
+  background: var(--status-invalid-bg);
+  border-color: var(--status-invalid-border);
+}
+
+.universal-textarea {
+  min-height: 112px;
+}
+
+.verify-hint-text {
+  flex: 1 1 280px;
+}
+
+.universal-actions {
   display: flex;
-  align-items: stretch;
-  gap: 0.75rem;
-}
-
-.single-input-wrap {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.single-input {
-  width: 100%;
-  min-height: 48px;
-  padding: 0.7rem 0.95rem;
-  border: 1.5px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: #ffffff;
-  color: var(--text-primary);
-  font-size: 1rem;
-  letter-spacing: 0.02em;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.single-input:focus {
-  outline: none;
-  border-color: var(--brand-accent);
-  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
-}
-
-.single-input::placeholder {
-  font-family: 'Inter', sans-serif;
-  letter-spacing: normal;
-  color: var(--text-muted);
-  font-size: 0.93rem;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
 }
 
 .input-has-error,
 .input-has-error:focus {
   border-color: var(--status-invalid);
   box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.12);
-}
-
-.single-cta-group {
-  display: flex;
-  align-items: stretch;
-  gap: 0.5rem;
-  flex-shrink: 0;
 }
 
 .field-error-box {

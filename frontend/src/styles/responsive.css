@@ -53,24 +53,16 @@
     padding: 1.15rem;
   }
 
-  .mode-tabs {
-    display: grid;
-    grid-template-columns: 1fr;
+  .verify-format-badge {
+    white-space: normal;
   }
 
-  .mode-tab {
-    justify-content: flex-start;
-  }
-
-  .single-input-row {
-    flex-direction: column;
-  }
-
-  .single-cta-group {
+  .universal-actions {
     width: 100%;
   }
 
-  .single-cta-group .btn-primary {
+  .universal-actions .btn-primary,
+  .universal-actions .btn-danger {
     flex: 1 1 auto;
   }
 

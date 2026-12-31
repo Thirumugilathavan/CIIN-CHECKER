@@ -86,7 +86,7 @@ Open `http://localhost:5173`.
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend tests (26 tests across 4 files), ESLint, and production bundle
+# Frontend tests (28 tests across 4 files), ESLint, and production bundle
 cd frontend
 npm test
 npm run lint

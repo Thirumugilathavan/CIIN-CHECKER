@@ -12,46 +12,59 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { formatCurrencyINR, formatIsoDate } from '../utils/formatters';
+import { getVerificationMeta } from '../utils/verificationStatus';
 
-function InfoField({ label, value, mono = false }) {
+function InfoField({ label, value, mono = false, muted = false }) {
   if (value === null || value === undefined || value === '') {
     return null;
   }
   return (
     <div className="entity-field">
       <div className="entity-field-label">{label}</div>
-      <div className={`entity-field-value ${mono ? 'mono' : ''}`}>{value}</div>
+      <div
+        className={`entity-field-value ${mono ? 'mono' : ''} ${muted ? 'missing-name-text' : ''}`}
+      >
+        {value}
+      </div>
     </div>
   );
 }
 
 export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
   const [copied, setCopied] = useState(false);
-  const [showStructure, setShowStructure] = useState(!item.record);
+  const [showStructure, setShowStructure] = useState(!item?.record);
 
   if (!item) return null;
 
   const isCin = item.identifier_type === 'CIN';
   const isLlpin = item.identifier_type === 'LLPIN';
   const rec = item.record;
-  const isFallback = Boolean(item.is_fallback || item.lookup_source === 'LOCAL_FALLBACK');
-  const isApiError = item.database_status === 'API_ERROR';
-  const isNotFound = item.format_valid && item.database_status === 'NOT_FOUND';
-  const entityName = rec?.company_name || rec?.llp_name || null;
-  const regStatus = rec?.company_status || rec?.llp_status || null;
+  const meta = getVerificationMeta(item);
+
   const formattedDate = rec?.incorporation_date ? formatIsoDate(rec.incorporation_date) : null;
   const authCap = rec?.authorized_capital != null ? formatCurrencyINR(rec.authorized_capital) : null;
   const paidCap = rec?.paid_up_capital != null ? formatCurrencyINR(rec.paid_up_capital) : null;
   const contributionCap =
     rec?.obligation_of_contribution != null ? formatCurrencyINR(rec.obligation_of_contribution) : null;
 
+  const headlineTitle = meta.hasRecord
+    ? meta.entityNameDisplay
+    : meta.code === 'NO_MATCH'
+      ? meta.detailNote
+      : item.normalized_identifier || item.original_input;
+
   const handleCopy = async () => {
     const lines = [
       `Identifier: ${item.normalized_identifier || item.original_input}`,
       `Type: ${item.identifier_type}`,
+      `Verification Status: ${meta.badgeLabel}`,
     ];
-    if (entityName) lines.push(`Name: ${entityName}`);
-    if (regStatus) lines.push(`Status: ${regStatus}`);
+    if (meta.hasRecord) {
+      lines.push(`Name: ${meta.entityNameDisplay}`);
+      if (meta.rawRegistrationStatus) {
+        lines.push(`Registration Status: ${meta.rawRegistrationStatus}`);
+      }
+    }
     if (formattedDate) lines.push(`Registration Date: ${formattedDate}`);
     if (rec?.roc_code) lines.push(`ROC: ${rec.roc_code}`);
     if (rec?.registered_state) lines.push(`State: ${rec.registered_state}`);
@@ -84,38 +97,47 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
               )}
             </span>
 
-            {item.database_status === 'FOUND' && !isFallback && (
-              <span className="badge badge--valid">
-                <CheckCircle2 size={12} aria-hidden="true" />
-                Verified
+            {meta.hasRecord && (
+              <span className={`badge ${meta.badgeClass}`}>
+                {meta.isFallback ? (
+                  <AlertTriangle size={12} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 size={12} aria-hidden="true" />
+                )}
+                {meta.badgeLabel}
               </span>
             )}
-            {isFallback && (
-              <span className="badge badge--warning">
-                <AlertTriangle size={12} aria-hidden="true" />
-                Offline Fallback Record
-              </span>
+
+            {meta.secondaryLabel && (
+              <span className="badge badge--warning">{meta.secondaryLabel}</span>
             )}
-            {isNotFound && (
-              <span className="badge badge--warning">
+
+            {meta.code === 'NO_MATCH' && (
+              <span className="badge badge--not-found">
                 <Info size={12} aria-hidden="true" />
-                No Matching Record
+                {meta.badgeLabel}
               </span>
             )}
-            {isApiError && (
+
+            {meta.code === 'LOOKUP_FAILED' && (
               <span className="badge badge--invalid">
                 <AlertTriangle size={12} aria-hidden="true" />
-                Lookup Failed
+                {meta.badgeLabel}
               </span>
             )}
-            {!item.format_valid && (
-              <span className="badge badge--invalid">Invalid Format</span>
+
+            {meta.code === 'INVALID_INPUT' && (
+              <span className="badge badge--invalid">{meta.badgeLabel}</span>
             )}
-            {regStatus && <span className="badge badge--neutral">{regStatus}</span>}
+
+            {/* Registration Status shown ONLY from actual retrieved record */}
+            {meta.hasRecord && meta.rawRegistrationStatus && (
+              <span className="badge badge--neutral">{meta.rawRegistrationStatus}</span>
+            )}
           </div>
 
-          <h3 className="entity-title">
-            {entityName || item.normalized_identifier || item.original_input}
+          <h3 className={`entity-title ${meta.entityNameMissing ? 'missing-name-heading' : ''}`}>
+            {headlineTitle}
           </h3>
 
           <div className="entity-id-line">
@@ -137,7 +159,7 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
               {copied ? 'Copied' : 'Copy Summary'}
             </button>
           )}
-          {isApiError && onRetry && (
+          {meta.code === 'LOOKUP_FAILED' && onRetry && (
             <button type="button" className="btn btn-primary btn-sm" onClick={onRetry}>
               <RefreshCw size={14} aria-hidden="true" />
               Try Again
@@ -147,7 +169,18 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
       </div>
 
       {/* Contextual Alerts */}
-      {isFallback && rec && (
+      {meta.hasRecord && meta.entityNameMissing && (
+        <div className="alert-box alert-box--info" style={{ marginBottom: '1rem' }}>
+          <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+          <div>
+            <strong>{meta.entityNameDisplay}.</strong> The matching record exists in the{' '}
+            {isLlpin ? 'LLP' : 'company'} registry dataset, but its name field is null or empty in
+            the source data. All available details are shown below.
+          </div>
+        </div>
+      )}
+
+      {meta.isFallback && rec && (
         <div className="alert-box alert-box--warning" style={{ marginBottom: '1rem' }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
           <div>
@@ -157,28 +190,28 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
         </div>
       )}
 
-      {isApiError && !rec && (
+      {meta.code === 'LOOKUP_FAILED' && !rec && (
         <div className="alert-box alert-box--error" style={{ marginBottom: '1rem' }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
           <div>
             {item.message ||
-              "We couldn't retrieve the company information right now. Please try again shortly."}
+              "We couldn't retrieve the information right now. Please try again shortly."}
           </div>
         </div>
       )}
 
-      {isNotFound && (
+      {meta.code === 'NO_MATCH' && (
         <div className="alert-box alert-box--info" style={{ marginBottom: '1rem' }}>
           <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
           <div>
-            <strong>No matching record found.</strong> The identifier format is valid, however no
-            matching record was returned by {isCin ? 'data.gov.in' : 'the available LLP registry'}.
-            This does not mean the {isCin ? 'company' : 'LLP'} is unregistered on live MCA portals.
+            <strong>{meta.detailNote}</strong> The identifier format is valid, however no matching
+            record was returned by {isCin ? 'data.gov.in' : 'the available LLP registry'}. This does
+            not mean the {isCin ? 'company' : 'LLP'} is unregistered on official MCA portals.
           </div>
         </div>
       )}
 
-      {!item.format_valid && Array.isArray(item.errors) && item.errors.length > 0 && (
+      {meta.code === 'INVALID_INPUT' && Array.isArray(item.errors) && item.errors.length > 0 && (
         <div className="alert-box alert-box--error" style={{ marginBottom: '1rem' }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
           <div>
@@ -187,14 +220,18 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
         </div>
       )}
 
-      {/* Registry Details Sections (Only Render Non-Empty Available Fields!) */}
-      {rec && isCin && (
+      {/* Registry Details Sections (Only for matched records & non-empty available fields) */}
+      {meta.hasRecord && isCin && (
         <div className="entity-sections">
           <div className="entity-section">
             <h4 className="entity-section-title">Registration &amp; Status</h4>
             <div className="entity-fields-grid">
               <InfoField label="CIN" value={rec.cin} mono />
-              <InfoField label="Company Name" value={rec.company_name} />
+              <InfoField
+                label="Company Name"
+                value={meta.entityNameDisplay}
+                muted={meta.entityNameMissing}
+              />
               <InfoField label="Registration Date" value={formattedDate} />
               <InfoField label="Company Status" value={rec.company_status} />
               <InfoField label="Listing Status" value={rec.listing_status} />
@@ -206,7 +243,8 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
             rec.company_class ||
             authCap ||
             paidCap ||
-            rec.industrial_classification) && (
+            rec.industrial_classification ||
+            rec.nic_code) && (
             <div className="entity-section">
               <h4 className="entity-section-title">Classification &amp; Capital</h4>
               <div className="entity-fields-grid">
@@ -244,13 +282,17 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
         </div>
       )}
 
-      {rec && isLlpin && (
+      {meta.hasRecord && isLlpin && (
         <div className="entity-sections">
           <div className="entity-section">
             <h4 className="entity-section-title">LLP Registration Summary</h4>
             <div className="entity-fields-grid">
               <InfoField label="LLPIN" value={rec.llpin} mono />
-              <InfoField label="LLP Name" value={rec.llp_name} />
+              <InfoField
+                label="LLP Name"
+                value={meta.entityNameDisplay}
+                muted={meta.entityNameMissing}
+              />
               <InfoField label="Registration Date" value={formattedDate} />
               <InfoField label="LLP Status" value={rec.llp_status} />
             </div>
@@ -289,7 +331,7 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
         </div>
       )}
 
-      {/* Decoded Format Breakdown (Collapsible when entity details are already prominent) */}
+      {/* Decoded Format Breakdown */}
       {item.format_valid && item.decoded && (
         <div className="entity-structure-wrap">
           <button
@@ -303,9 +345,7 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
             ) : (
               <ChevronRight size={15} aria-hidden="true" />
             )}
-            <span>
-              {isCin ? 'Decoded CIN Structure Details' : 'LLPIN Format Breakdown'}
-            </span>
+            <span>{isCin ? 'Decoded CIN Structure Details' : 'LLPIN Format Breakdown'}</span>
           </button>
 
           {showStructure && isCin && (
@@ -332,12 +372,20 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
                     : item.decoded.state_code
                 }
               />
-              <InfoField label="Incorporation Year (Pos 9–12)" value={item.decoded.incorporation_year} mono />
+              <InfoField
+                label="Incorporation Year (Pos 9–12)"
+                value={item.decoded.incorporation_year}
+                mono
+              />
               <InfoField
                 label="Company Category (Pos 13–15)"
                 value={`${item.decoded.company_type_code} — ${item.decoded.company_type_description}`}
               />
-              <InfoField label="ROC Reg. Number (Pos 16–21)" value={item.decoded.registration_number} mono />
+              <InfoField
+                label="ROC Reg. Number (Pos 16–21)"
+                value={item.decoded.registration_number}
+                mono
+              />
             </div>
           )}
 
@@ -346,7 +394,10 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
               <div className="entity-fields-grid">
                 <InfoField label="LLPIN Prefix" value={item.decoded.prefix} mono />
                 <InfoField label="Numeric Suffix" value={item.decoded.numeric_suffix} mono />
-                <InfoField label="Encoded Metadata" value="Sequential only (state/year not encoded)" />
+                <InfoField
+                  label="Encoded Metadata"
+                  value="Sequential only (state/year not encoded)"
+                />
               </div>
             </div>
           )}
@@ -360,7 +411,7 @@ export default function EntityDetailsPanel({ item, onRetry, compact = false }) {
             <strong>Source:</strong>{' '}
             {isLlpin
               ? 'MCA LLP Master Dataset'
-              : isFallback
+              : meta.isFallback
                 ? 'Preserved Snapshot (Offline Fallback — May Be Outdated)'
                 : 'Official data.gov.in RoC Company Master Data'}
           </span>

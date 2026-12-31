@@ -1,3 +1,5 @@
+import { getVerificationMeta } from './verificationStatus';
+
 const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
 
 /**
@@ -25,29 +27,18 @@ export function escapeCsvCell(value) {
   return safe;
 }
 
-function getEntityName(item) {
-  if (!item.record) {
+function getEntityName(item, meta) {
+  if (!meta.hasRecord) {
     return '';
   }
-  return item.record.company_name || item.record.llp_name || '';
+  return meta.entityNameDisplay;
 }
 
-function getRegistrationStatus(item) {
-  if (!item.record) {
+function getRegistrationStatus(item, meta) {
+  if (!meta.hasRecord) {
     return '';
   }
-  return item.record.company_status || item.record.llp_status || '';
-}
-
-function getVerificationStatusLabel(item) {
-  if (!item.format_valid) return 'Invalid input';
-  if (item.database_status === 'FOUND') {
-    return item.is_fallback || item.lookup_source === 'LOCAL_FALLBACK'
-      ? 'Verified (Fallback Snapshot)'
-      : 'Verified';
-  }
-  if (item.database_status === 'API_ERROR') return 'Lookup failed';
-  return 'No matching record';
+  return meta.rawRegistrationStatus || '';
 }
 
 function getStateDisplay(item) {
@@ -89,10 +80,15 @@ function getCompanyTypeDisplay(item) {
   return '';
 }
 
-function getMessageDisplay(item) {
+function getMessageDisplay(item, meta) {
   const parts = [];
+  if (meta.entityNameMissing) {
+    parts.push(meta.entityNameDisplay);
+  }
   if (Array.isArray(item.errors) && item.errors.length > 0) {
     parts.push(...item.errors.map((err) => err.reason));
+  } else if (meta.code === 'NO_MATCH') {
+    parts.push(meta.detailNote);
   } else if (item.message) {
     parts.push(item.message);
   }
@@ -119,18 +115,19 @@ export const CSV_HEADERS = [
 export function buildCsvContent(results) {
   const headerLine = CSV_HEADERS.map(escapeCsvCell).join(',');
   const dataLines = results.map((item) => {
+    const meta = getVerificationMeta(item);
     const row = [
       item.original_input ?? '',
       item.normalized_identifier ?? '',
       item.identifier_type ?? 'UNKNOWN',
       item.format_valid ? 'Valid' : 'Invalid',
-      getVerificationStatusLabel(item),
-      getEntityName(item),
-      getRegistrationStatus(item),
+      meta.csvStatus,
+      getEntityName(item, meta),
+      getRegistrationStatus(item, meta),
       getStateDisplay(item),
       getYearDisplay(item),
       getCompanyTypeDisplay(item),
-      getMessageDisplay(item),
+      getMessageDisplay(item, meta),
     ];
     return row.map(escapeCsvCell).join(',');
   });
