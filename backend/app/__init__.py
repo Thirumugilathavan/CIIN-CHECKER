@@ -6,7 +6,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from config import CONFIG_BY_NAME
 from app.extensions import cors, db, migrate
-from app.routes import companies_bp, health_bp, llps_bp, stats_bp, validation_bp
+from app.routes import companies_bp, health_bp, imports_bp, llps_bp, stats_bp, validation_bp
 from app.schemas.response import build_error_response
 
 
@@ -27,7 +27,7 @@ def create_app(config_name: str | None = None) -> Flask:
         app,
         resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
         methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization"],
+        allow_headers=["Content-Type", "Authorization", "X-Admin-Token"],
     )
 
     # Register blueprints
@@ -36,6 +36,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(companies_bp)
     app.register_blueprint(llps_bp)
     app.register_blueprint(stats_bp)
+    app.register_blueprint(imports_bp)
 
     _register_error_handlers(app)
 

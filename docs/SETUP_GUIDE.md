@@ -1,61 +1,48 @@
 # Windows Developer Setup Guide
 
-Complete step-by-step setup instructions for running the **CIN & LLPIN Checker** locally on Windows (PowerShell).
+Complete setup steps for running **CIN & LLPIN Checker** on Windows (PowerShell).
 
 ---
 
 ## 1. Prerequisites
 
-Ensure the following tools are installed:
-
-1. **Python 3.10+** (`python --version`)
-2. **Node.js 20+** and **npm** (`node -v`, `npm -v`)
-3. **PostgreSQL 14+** (with `psql` or pgAdmin)
+1. **Python 3.10+** (verified on Python 3.14.7)
+2. **Node.js 20+** and **npm**
+3. **PostgreSQL 14+** (verified on PostgreSQL 19)
 
 ---
 
-## 2. Create the PostgreSQL Database
+## 2. Database Setup
 
-Open `psql` (or pgAdmin) as a PostgreSQL superuser and create the database:
+Create the PostgreSQL database `cin_checker` using `psql` or pgAdmin 4:
 
 ```sql
 CREATE DATABASE cin_checker;
 ```
 
-Or from PowerShell:
-
-```powershell
-createdb -U postgres cin_checker
-```
+> **Note on Special Characters in Passwords:** If your PostgreSQL password contains URI characters such as `@`, `#`, `:`, `/`, `?`, or `%`, percent-encode the password segment in `DATABASE_URL` (e.g., `@` → `%40`).
 
 ---
 
-## 3. Configure and Start the Flask Backend
+## 3. Backend Setup & Migrations
 
 ```powershell
 cd backend
-
-# Create and activate Python virtual environment
 python -m venv venv
 .\venv\Scripts\activate
-
-# Install backend dependencies
 pip install -r requirements.txt
-
-# Create environment configuration
 Copy-Item .env.example .env
 ```
 
-Edit `backend\.env` with your real PostgreSQL credentials and a strong random `SECRET_KEY`:
+Configure `backend\.env` (never commit `.env`):
+- `SECRET_KEY`: long random string
+- `DATABASE_URL`: `postgresql+psycopg://postgres:<URL_ENCODED_PASSWORD>@localhost:5432/cin_checker`
+- `FRONTEND_URL`: `http://localhost:5173`
+- `DATA_GOV_API_KEY`: your `data.gov.in` API key
+- `DATA_GOV_API_BASE_URL`: `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a`
+- `ADMIN_IMPORT_TOKEN`: optional secret token protecting `/api/v1/import/*` (required in production)
 
-```env
-SECRET_KEY=replace_with_a_long_random_secret_key
-DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/cin_checker
-FRONTEND_URL=http://localhost:5173
-FLASK_ENV=development
-```
-
-Apply database migrations and start Flask:
+Apply migrations and start Flask:
 
 ```powershell
 $env:FLASK_APP = "run.py"
@@ -63,43 +50,35 @@ flask db upgrade
 python run.py
 ```
 
-The backend API will listen on `http://localhost:5000`. Verify health by opening `http://localhost:5000/api/v1/health`.
+Verify connectivity:
+- `python test_data_gov_api.py` (verifies live `data.gov.in` response)
+- `http://localhost:5000/api/v1/health` (verifies Flask + PostgreSQL)
 
 ---
 
-## 4. Configure and Start the React Frontend
+## 4. Frontend Setup & Startup
 
-Open a second PowerShell terminal:
+In a second PowerShell window:
 
 ```powershell
 cd frontend
-
-# Install npm dependencies
 npm install
-
-# Create frontend environment configuration
 Copy-Item .env.example .env
-
-# Start Vite development server
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Open `http://localhost:5173`.
 
 ---
 
-## 5. Run Automated Tests & Production Build
-
-### Backend Tests (Pytest)
+## 5. Tests & Production Build
 
 ```powershell
+# Backend tests (45 tests including live PostgreSQL reads and isolated rollback writes)
 cd backend
 .\venv\Scripts\pytest -v
-```
 
-### Frontend Tests, Lint & Build
-
-```powershell
+# Frontend tests, lint, and production bundle
 cd frontend
 npm test
 npm run lint

@@ -1,22 +1,31 @@
-"""Database lookup service for companies and LLPs using SQLAlchemy ORM."""
+"""Database lookup, search, pagination, export, and statistics service."""
 
-from sqlalchemy import text
+from __future__ import annotations
+
+import csv
+import io
+import re
+
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models import Company, DataSource, DatasetImport, LLP
+from app.services.data_gov_client import DATA_COVERAGE_NOTE
 
 NOT_FOUND_MESSAGE = "No matching record found in the currently available dataset."
 NOT_CHECKED_MESSAGE = "Database lookup skipped because identifier format is invalid or unknown."
+FORMULA_TRIGGER_RE = re.compile(r"^[=+\-@\t\r]")
 
 
-def check_database_health() -> tuple[bool, str | None]:
-    """Execute a lightweight SQL ping against PostgreSQL."""
+def check_database_health() -> tuple[bool, dict]:
+    """Execute a lightweight SQL ping and return non-sensitive database metadata."""
     try:
-        db.session.execute(text("SELECT 1"))
-        return True, None
-    except Exception as exc:  # pragma: no cover - defensive runtime guard
-        return False, str(exc)
+        row = db.session.execute(text("SELECT current_database();")).fetchone()
+        db_name = row[0] if row else None
+        return True, {"database_name": db_name}
+    except Exception:
+        return False, {}
 
 
 def lookup_company_by_cin(normalized_cin: str) -> dict | None:
@@ -82,29 +91,400 @@ def bulk_lookup_records(
         for row in llp_rows:
             key_upper = row.llpin.upper()
             llps_by_llpin[key_upper] = row.to_dict()
-            # Also index by canonical hyphenated form if stored compactly
             if "-" not in key_upper and len(key_upper) == 7:
                 llps_by_llpin[f"{key_upper[:3]}-{key_upper[3:]}"] = row.to_dict()
 
     return companies_by_cin, llps_by_llpin
 
 
-def get_dataset_statistics() -> dict:
-    """Fetch counts and dataset import metadata from PostgreSQL."""
-    total_companies = db.session.query(Company).count()
-    total_llps = db.session.query(LLP).count()
-    sources = db.session.query(DataSource).order_by(DataSource.created_at.desc()).all()
-    latest_import = (
-        db.session.query(DatasetImport).order_by(DatasetImport.imported_at.desc()).first()
+def _apply_company_filters(query, *, q: str = "", status: str = "", state: str = "", category: str = "", company_class: str = ""):
+    if q:
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Company.cin.ilike(term),
+                Company.company_name.ilike(term),
+                Company.roc_code.ilike(term),
+            )
+        )
+    if status:
+        query = query.filter(Company.company_status.ilike(status.strip()))
+    if state:
+        query = query.filter(
+            or_(
+                Company.registered_state.ilike(state.strip()),
+                Company.state_code.ilike(state.strip()),
+            )
+        )
+    if category:
+        query = query.filter(Company.company_category.ilike(category.strip()))
+    if company_class:
+        query = query.filter(Company.company_class.ilike(company_class.strip()))
+    return query
+
+
+def list_companies(
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    q: str = "",
+    status: str = "",
+    state: str = "",
+    category: str = "",
+    company_class: str = "",
+) -> dict:
+    """Return paginated company records and filter metadata."""
+    safe_page = max(1, page)
+    safe_per_page = max(1, min(per_page, 100))
+
+    base_query = db.session.query(Company).options(joinedload(Company.source))
+    filtered = _apply_company_filters(
+        base_query, q=q, status=status, state=state, category=category, company_class=company_class
     )
+    total = filtered.count()
+    items = (
+        filtered.order_by(Company.updated_at.desc(), Company.id.desc())
+        .offset((safe_page - 1) * safe_per_page)
+        .limit(safe_per_page)
+        .all()
+    )
+    total_pages = max(1, (total + safe_per_page - 1) // safe_per_page) if total > 0 else 0
 
     return {
-        "total_companies": total_companies,
-        "total_llps": total_llps,
-        "total_records": total_companies + total_llps,
-        "data_sources": [source.to_dict() for source in sources],
+        "items": [item.to_dict() for item in items],
+        "pagination": {
+            "page": safe_page,
+            "per_page": safe_per_page,
+            "total": total,
+            "total_pages": total_pages,
+        },
+    }
+
+
+def _apply_llp_filters(query, *, q: str = "", status: str = "", state: str = ""):
+    if q:
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                LLP.llpin.ilike(term),
+                LLP.llp_name.ilike(term),
+                LLP.roc_code.ilike(term),
+            )
+        )
+    if status:
+        query = query.filter(LLP.llp_status.ilike(status.strip()))
+    if state:
+        query = query.filter(LLP.registered_state.ilike(state.strip()))
+    return query
+
+
+def list_llps(*, page: int = 1, per_page: int = 20, q: str = "", status: str = "", state: str = "") -> dict:
+    """Return paginated LLP records."""
+    safe_page = max(1, page)
+    safe_per_page = max(1, min(per_page, 100))
+
+    base_query = db.session.query(LLP).options(joinedload(LLP.source))
+    filtered = _apply_llp_filters(base_query, q=q, status=status, state=state)
+    total = filtered.count()
+    items = (
+        filtered.order_by(LLP.updated_at.desc(), LLP.id.desc())
+        .offset((safe_page - 1) * safe_per_page)
+        .limit(safe_per_page)
+        .all()
+    )
+    total_pages = max(1, (total + safe_per_page - 1) // safe_per_page) if total > 0 else 0
+
+    return {
+        "items": [item.to_dict() for item in items],
+        "pagination": {
+            "page": safe_page,
+            "per_page": safe_per_page,
+            "total": total,
+            "total_pages": total_pages,
+        },
+    }
+
+
+def _safe_csv_val(val) -> str:
+    if val is None:
+        return ""
+    text_val = str(val)
+    if FORMULA_TRIGGER_RE.match(text_val) and not re.fullmatch(r"-\d+(\.\d+)?", text_val):
+        return f"'{text_val}"
+    return text_val
+
+
+def export_companies_csv(*, q: str = "", status: str = "", state: str = "", category: str = "", company_class: str = "", max_rows: int = 5000) -> str:
+    """Generate formula-safe CSV export from PostgreSQL companies matching filters."""
+    query = _apply_company_filters(
+        db.session.query(Company).options(joinedload(Company.source)),
+        q=q,
+        status=status,
+        state=state,
+        category=category,
+        company_class=company_class,
+    )
+    rows = query.order_by(Company.id.asc()).limit(max_rows).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "CIN",
+            "Company Name",
+            "Status",
+            "Listing Status",
+            "Class",
+            "Category",
+            "Subcategory",
+            "Incorporation Date",
+            "State Code",
+            "Registered State",
+            "ROC Code",
+            "Authorized Capital",
+            "Paid-up Capital",
+            "NIC Code",
+            "Industrial Classification",
+            "Registered Office Address",
+            "Data Source",
+        ]
+    )
+    for c in rows:
+        writer.writerow(
+            [
+                _safe_csv_val(c.cin),
+                _safe_csv_val(c.company_name),
+                _safe_csv_val(c.company_status),
+                _safe_csv_val(c.listing_status),
+                _safe_csv_val(c.company_class),
+                _safe_csv_val(c.company_category),
+                _safe_csv_val(c.company_subcategory),
+                _safe_csv_val(c.incorporation_date.isoformat() if c.incorporation_date else ""),
+                _safe_csv_val(c.state_code),
+                _safe_csv_val(c.registered_state),
+                _safe_csv_val(c.roc_code),
+                _safe_csv_val(c.authorized_capital),
+                _safe_csv_val(c.paid_up_capital),
+                _safe_csv_val(c.nic_code),
+                _safe_csv_val(c.industrial_classification),
+                _safe_csv_val(c.registered_office_address),
+                _safe_csv_val(c.source.source_name if c.source else ""),
+            ]
+        )
+    return buf.getvalue()
+
+
+def export_llps_csv(*, q: str = "", status: str = "", state: str = "", max_rows: int = 5000) -> str:
+    """Generate formula-safe CSV export from PostgreSQL llps matching filters."""
+    query = _apply_llp_filters(
+        db.session.query(LLP).options(joinedload(LLP.source)),
+        q=q,
+        status=status,
+        state=state,
+    )
+    rows = query.order_by(LLP.id.asc()).limit(max_rows).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "LLPIN",
+            "LLP Name",
+            "Status",
+            "Incorporation Date",
+            "Registered State",
+            "ROC Code",
+            "Obligation of Contribution",
+            "Partners",
+            "Designated Partners",
+            "Industrial Activity",
+            "Registered Office Address",
+            "Data Source",
+        ]
+    )
+    for item in rows:
+        writer.writerow(
+            [
+                _safe_csv_val(item.llpin),
+                _safe_csv_val(item.llp_name),
+                _safe_csv_val(item.llp_status),
+                _safe_csv_val(item.incorporation_date.isoformat() if item.incorporation_date else ""),
+                _safe_csv_val(item.registered_state),
+                _safe_csv_val(item.roc_code),
+                _safe_csv_val(item.obligation_of_contribution),
+                _safe_csv_val(item.number_of_partners),
+                _safe_csv_val(item.number_of_designated_partners),
+                _safe_csv_val(item.industrial_activity),
+                _safe_csv_val(item.registered_office_address),
+                _safe_csv_val(item.source.source_name if item.source else ""),
+            ]
+        )
+    return buf.getvalue()
+
+
+def list_dataset_imports(*, page: int = 1, per_page: int = 20) -> dict:
+    safe_page = max(1, page)
+    safe_per_page = max(1, min(per_page, 100))
+    query = db.session.query(DatasetImport).options(joinedload(DatasetImport.source))
+    total = query.count()
+    items = (
+        query.order_by(DatasetImport.imported_at.desc(), DatasetImport.id.desc())
+        .offset((safe_page - 1) * safe_per_page)
+        .limit(safe_per_page)
+        .all()
+    )
+    total_pages = max(1, (total + safe_per_page - 1) // safe_per_page) if total > 0 else 0
+    return {
+        "items": [item.to_dict() for item in items],
+        "pagination": {
+            "page": safe_page,
+            "per_page": safe_per_page,
+            "total": total,
+            "total_pages": total_pages,
+        },
+    }
+
+
+def get_dataset_import(import_id: int) -> dict | None:
+    item = (
+        db.session.query(DatasetImport)
+        .options(joinedload(DatasetImport.source))
+        .filter(DatasetImport.id == import_id)
+        .first()
+    )
+    return item.to_dict() if item else None
+
+
+def list_data_sources() -> list[dict]:
+    sources = db.session.query(DataSource).order_by(DataSource.created_at.desc()).all()
+    company_counts = dict(
+        db.session.query(Company.source_id, func.count(Company.id))
+        .group_by(Company.source_id)
+        .all()
+    )
+    llp_counts = dict(
+        db.session.query(LLP.source_id, func.count(LLP.id))
+        .group_by(LLP.source_id)
+        .all()
+    )
+    results = []
+    for src in sources:
+        item = src.to_dict()
+        item["company_count"] = int(company_counts.get(src.id, 0))
+        item["llp_count"] = int(llp_counts.get(src.id, 0))
+        results.append(item)
+    return results
+
+
+def get_dataset_statistics() -> dict:
+    """Compute real database-derived statistics from PostgreSQL."""
+    total_companies = db.session.query(func.count(Company.id)).scalar() or 0
+    total_llps = db.session.query(func.count(LLP.id)).scalar() or 0
+
+    status_rows = (
+        db.session.query(Company.company_status, func.count(Company.id))
+        .group_by(Company.company_status)
+        .order_by(func.count(Company.id).desc())
+        .all()
+    )
+    company_status_distribution = [
+        {"status": row[0] or "Unknown", "count": int(row[1])} for row in status_rows
+    ]
+    active_companies = sum(
+        row["count"]
+        for row in company_status_distribution
+        if str(row["status"]).strip().lower() == "active"
+    )
+    inactive_or_other_companies = max(0, int(total_companies) - active_companies)
+
+    llp_status_rows = (
+        db.session.query(LLP.llp_status, func.count(LLP.id))
+        .group_by(LLP.llp_status)
+        .order_by(func.count(LLP.id).desc())
+        .all()
+    )
+    llp_status_distribution = [
+        {"status": row[0] or "Unknown", "count": int(row[1])} for row in llp_status_rows
+    ]
+
+    category_rows = (
+        db.session.query(Company.company_category, func.count(Company.id))
+        .group_by(Company.company_category)
+        .order_by(func.count(Company.id).desc())
+        .limit(15)
+        .all()
+    )
+    company_categories = [{"category": row[0] or "Unspecified", "count": int(row[1])} for row in category_rows]
+
+    class_rows = (
+        db.session.query(Company.company_class, func.count(Company.id))
+        .group_by(Company.company_class)
+        .order_by(func.count(Company.id).desc())
+        .limit(15)
+        .all()
+    )
+    company_classes = [{"company_class": row[0] or "Unspecified", "count": int(row[1])} for row in class_rows]
+
+    state_rows = (
+        db.session.query(Company.registered_state, func.count(Company.id))
+        .group_by(Company.registered_state)
+        .order_by(func.count(Company.id).desc())
+        .limit(20)
+        .all()
+    )
+    state_distribution = [{"state": row[0] or "Unspecified", "count": int(row[1])} for row in state_rows]
+
+    recent_import_rows = (
+        db.session.query(DatasetImport)
+        .options(joinedload(DatasetImport.source))
+        .order_by(DatasetImport.imported_at.desc(), DatasetImport.id.desc())
+        .limit(10)
+        .all()
+    )
+    recent_imports = [row.to_dict() for row in recent_import_rows]
+    latest_import = recent_import_rows[0] if recent_import_rows else None
+
+    import_totals = db.session.query(
+        func.count(DatasetImport.id),
+        func.coalesce(func.sum(DatasetImport.inserted_records), 0),
+        func.coalesce(func.sum(DatasetImport.updated_records), 0),
+        func.coalesce(func.sum(DatasetImport.failed_records), 0),
+    ).first()
+    import_status_rows = (
+        db.session.query(DatasetImport.status, func.count(DatasetImport.id))
+        .group_by(DatasetImport.status)
+        .all()
+    )
+    status_counts = {str(r[0]).upper(): int(r[1]) for r in import_status_rows}
+
+    return {
+        "total_companies": int(total_companies),
+        "total_llps": int(total_llps),
+        "total_records": int(total_companies) + int(total_llps),
+        "active_companies": active_companies,
+        "inactive_or_other_companies": inactive_or_other_companies,
+        "company_status_distribution": company_status_distribution,
+        "llp_status_distribution": llp_status_distribution,
+        "company_categories": company_categories,
+        "company_classes": company_classes,
+        "state_distribution": state_distribution,
+        "data_sources": list_data_sources(),
+        "recent_imports": recent_imports,
+        "import_summary": {
+            "total_imports": int(import_totals[0]) if import_totals else 0,
+            "completed_imports": status_counts.get("COMPLETED", 0),
+            "partial_imports": status_counts.get("PARTIAL", 0),
+            "failed_imports": status_counts.get("FAILED", 0),
+            "total_inserted": int(import_totals[1]) if import_totals else 0,
+            "total_updated": int(import_totals[2]) if import_totals else 0,
+            "total_failed_rows": int(import_totals[3]) if import_totals else 0,
+        },
         "last_import": latest_import.to_dict() if latest_import else None,
         "last_import_date": (
             latest_import.imported_at.isoformat() if latest_import and latest_import.imported_at else None
+        ),
+        "dataset_coverage_note": (
+            "All statistics reflect records currently imported into local PostgreSQL—not live MCA totals. "
+            + DATA_COVERAGE_NOTE
         ),
     }

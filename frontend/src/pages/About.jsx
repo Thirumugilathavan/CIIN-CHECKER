@@ -3,10 +3,10 @@ export default function About() {
     <div>
       <div style={{ marginBottom: '1.5rem' }}>
         <h1 style={{ margin: '0 0 0.35rem', fontSize: '1.75rem', fontWeight: 700 }}>
-          About CIN &amp; LLPIN Validation
+          About CIN &amp; LLPIN Validation &amp; Datasets
         </h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-          Specification rules, decoding architecture, and database verification boundaries.
+          Specification rules, official data integration sources, and verification boundaries.
         </p>
       </div>
 
@@ -94,24 +94,24 @@ export default function About() {
       </section>
 
       <section className="about-section">
-        <h2>Format Validation vs. Local PostgreSQL Lookup vs. Official Registration</h2>
+        <h2>Official Data Sources &amp; Coverage Limitations</h2>
         <p>
-          <strong>Format Validation:</strong> Checks character counts, segment patterns, state codes,
-          and incorporation year bounds in the Flask backend. A valid format confirms only that an
-          identifier conforms to MCA structural rules.
+          <strong>Company Master Data (data.gov.in):</strong> Controlled API imports fetch from the
+          official RoC-wise Company Master Data resource on <code>api.data.gov.in</code>. Note that
+          the source portal states baseline coverage up to 3 November 2023 alongside periodic dataset
+          refreshes; counts in the dashboard reflect only the records imported into PostgreSQL.
         </p>
         <p>
-          <strong>Local PostgreSQL Lookup:</strong> Queries the local <code className="mono">cin_checker</code>{' '}
-          PostgreSQL database (<code className="mono">companies</code> and <code className="mono">llps</code>{' '}
-          tables) for imported dataset records. When no matching row exists, the API reports{' '}
+          <strong>LLP Master Data (MCA CDM Portal):</strong> Official LLP Master Details on{' '}
+          <code>mcacdm.nic.in/company-master-details</code> are gated behind an interactive CAPTCHA
+          export form with no unauthenticated public API. Users can manually download official CSV/XLSX
+          LLP exports and ingest them through the <strong>Datasets</strong> upload workflow.
+        </p>
+        <p>
+          <strong>Format Validity vs. Legal Status:</strong> Passing structural validation confirms
+          syntax only. Absent local records are reported as{' '}
           <em>&ldquo;No matching record found in the currently available dataset.&rdquo;</em> rather than
-          claiming the entity does not exist.
-        </p>
-        <p>
-          <strong>Current Dataset Limitations:</strong> No external MCA API is connected, and no
-          fabricated company records are bundled. Live corporate status, current stock-exchange
-          listing, or Foreign LLPIN (FLLPIN) lookup requires importing authorized official datasets or
-          consulting official MCA Master Data directly.
+          claiming an entity does not exist.
         </p>
       </section>
     </div>

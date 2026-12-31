@@ -1,11 +1,11 @@
 # CIN & LLPIN Checker
 
-A full-stack corporate identifier validation, structural decoding, and local PostgreSQL lookup platform for Indian **Corporate Identification Numbers (CIN)** and **Limited Liability Partnership Identification Numbers (LLPIN)**.
+A full-stack corporate identifier validation, structural decoding, PostgreSQL master-data lookup, and dataset-import platform for Indian **Corporate Identification Numbers (CIN)** and **Limited Liability Partnership Identification Numbers (LLPIN)**.
 
-Built with a three-layer architecture:
+Built with a clean three-layer architecture:
 
 ```text
-React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ PostgreSQL (cin_checker)
+React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ PostgreSQL 19 (cin_checker)
 ```
 
 ---
@@ -13,19 +13,21 @@ React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ Post
 ## Key Features
 
 - **21-Character CIN Validation & Decoding:**
-  - Validates total length (21 chars), listing indicator (`L`/`U`), 5-digit NIC industry code, recognized MCA state/ROC jurisdiction codes (including preserved legacy codes `OR`, `UR`, `DD`, `TG`), incorporation year (`1850`–present), 3-letter company category code (`PLC`, `PTC`, `OPC`, `GOI`, `SGC`, `FTC`, `NPL`, `GAP`, `GAT`, `ULL`, `ULT`, `FLC`), and 6-digit registration sequence.
-  - Treats structurally valid but unmapped 3-letter company category codes as **valid format with warning**, rather than rejecting them outright.
+  - Validates exact length, `L`/`U` listing indicator, 5-digit NIC industry code, 40 recognized MCA state/ROC jurisdiction codes (including preserved legacy codes `OR`, `UR`, `DD`, `TG`), incorporation year (`1850`–present), 3-letter company category (`PLC`, `PTC`, `OPC`, `GOI`, `SGC`, `FTC`, `NPL`, `GAP`, `GAT`, `ULL`, `ULT`, `FLC`), and 6-digit registration sequence.
+  - Treats structurally valid but unmapped 3-letter company category codes as **valid format with warning**, rather than rejecting them.
 - **Dedicated LLPIN Validator:**
-  - Validates MCA domestic LLPINs (`AAA-1234` — 3 alphabetic letters + optional hyphen + 4 numeric digits) independently of CIN logic.
-  - Normalizes case, whitespace, and missing/variant separators into canonical `AAA-1234` format.
-  - Explicitly distinguishes non-encoded attributes (listing status, state, incorporation year, company type) without inventing CIN-style metadata.
-- **Bulk Validation (Up to 500 Identifiers per Request):**
-  - Accepts mixed batches of CINs, LLPINs, and unknown inputs one per line, preserves input order, detects duplicates, prevents concurrent duplicate submissions, and batches database lookups cleanly.
-- **Local PostgreSQL Lookup & Clear Verification Boundaries:**
-  - Separates **Format Validity** (`VALID_FORMAT`, `INVALID_FORMAT`, `UNKNOWN_IDENTIFIER`), **Database Lookup Status** (`FOUND`, `NOT_FOUND`, `NOT_CHECKED`), and **Registration Status** (source-provided only).
-  - Never conflates structural validity with proof of official MCA registration or active legal status.
-- **Audit-Safe CSV Export:**
-  - Exports filtered/displayed results to a date-stamped CSV (`cin-llpin-validation-YYYY-MM-DD.csv`) with RFC 4180 escaping and spreadsheet formula-injection protection.
+  - Validates MCA domestic LLPINs (`AAA-1234` — 3 alphabetic letters + optional hyphen + 4 numeric digits) independently of CIN rules.
+  - Normalizes case, whitespace, and missing/variant separators into canonical `AAA-1234`.
+  - Clearly distinguishes non-encoded attributes (listing status, state, incorporation year, company type).
+- **Official `data.gov.in` RoC Company Master Data Integration:**
+  - Controlled, paginated API importer (`POST /api/v1/import/company-master`, capped at 100 records per request) fetching from `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` with explicit `User-Agent: CIN-LLPIN-Checker/1.0`, retry/429 backoff, duplicate skipping, and per-CIN PostgreSQL upserts across all 16 official source fields.
+- **LLP Master Data File-Import Workflow:**
+  - Investigation of `https://mcacdm.nic.in/company-master-details` confirmed that MCA CDM LLP Master Details exports are CAPTCHA-gated with no unauthenticated public REST API. The platform therefore provides a secure `.csv` / `.xlsx` upload & upsert pipeline (`POST /api/v1/import/llps/upload`) with flexible column mapping, LLPIN validation, and import error reporting.
+- **Live Database-Backed Dashboard & Directory:**
+  - **Dashboard (`/`):** Displays live PostgreSQL counts (imported companies, LLPs, active vs. other status counts, state distribution, category breakdown, recent import runs, and API/DB health).
+  - **Bulk Checker (`/checker`):** Validates up to 500 mixed CINs/LLPINs per batch, separates format validity from database matches, and exports RFC 4180 formula-safe CSVs.
+  - **Directory & Search (`/directory`):** Single CIN/LLPIN lookup, paginated searchable/filterable PostgreSQL company & LLP listings, detailed inspection panels, and server-side CSV export.
+  - **Datasets (`/datasets`):** Administrative UI for controlled API imports, CSV/XLSX uploads, source provenance, and import failure logs.
 
 ---
 
@@ -34,119 +36,44 @@ React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ Post
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React 19 (ES6+ JavaScript), Vite 6, React Router DOM, Axios, Lucide React, CSS3 |
-| **Backend** | Python 3, Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), Flask-CORS, SQLAlchemy 2, psycopg 3, python-dotenv, Gunicorn |
+| **Backend** | Python 3, Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), Flask-CORS, SQLAlchemy 2, psycopg 3, python-dotenv, requests, openpyxl, Gunicorn |
 | **Database** | PostgreSQL (`cin_checker`) |
-| **Testing** | Pytest (backend), Vitest + React Testing Library (frontend) |
+| **Testing** | Pytest (backend + PostgreSQL integration), Vitest + React Testing Library (frontend) |
 
 ---
 
-## Folder Structure
+## Quick Start (Windows / Local Development)
 
-```text
-.
-├── backend/
-│   ├── app/
-│   │   ├── models/          # SQLAlchemy ORM models (Company, LLP, DataSource, DatasetImport)
-│   │   ├── routes/          # Flask blueprints (/health, /validate, /companies, /llps, /stats)
-│   │   ├── schemas/         # Structured API response & error builders
-│   │   ├── services/        # cin_validator, llpin_validator, identifier_service, lookup_service
-│   │   └── utils/           # Centralized state_codes.py & company_types.py mappings
-│   ├── migrations/          # Flask-Migrate / Alembic revisions (0001_initial_schema.py)
-│   ├── tests/               # Pytest unit and Flask API test suite
-│   ├── config.py
-│   ├── run.py
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/      # Navbar, Sidebar, InputPanel, ResultsTable, ResultCard, Statistics, badges
-│   │   ├── hooks/           # useValidation custom hook
-│   │   ├── pages/           # Home, Checker, About, NotFound
-│   │   ├── services/        # Axios API client (api.js)
-│   │   ├── styles/          # global.css, dashboard.css, components.css, responsive.css
-│   │   ├── tests/           # Vitest + React Testing Library tests
-│   │   └── utils/           # exportCSV.js, formatters.js
-│   ├── .env.example
-│   ├── package.json
-│   └── vite.config.js
-├── database/
-│   ├── schema.sql           # Standalone PostgreSQL DDL
-│   └── sample_data.sql      # Reference metadata & commented template (no fabricated companies)
-├── docs/
-│   ├── API_DOCUMENTATION.md
-│   ├── DATABASE_DOCUMENTATION.md
-│   ├── SETUP_GUIDE.md
-│   ├── FUTURE_DATASET_INTEGRATION.md
-│   ├── CIN_FORMAT_RESEARCH.md
-│   ├── LLPIN_FORMAT_RESEARCH.md
-│   └── REFERENCE_SOURCES.md
-├── .gitignore
-└── README.md
-```
+See [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) for complete step-by-step instructions.
 
----
-
-## Quick Start (Local Development)
-
-See [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) for detailed Windows setup instructions.
-
-### 1. Prerequisites
-
-- **Python 3.10+** (verified on Python 3.14.7)
-- **Node.js 20+** and **npm 10+**
-- **PostgreSQL 14+** running locally with a database named `cin_checker`
-
-### 2. PostgreSQL Database Setup
-
-```sql
-CREATE DATABASE cin_checker;
-```
-
-### 3. Backend Setup & Startup
-
-```bash
+```powershell
+# 1. Backend
 cd backend
 python -m venv venv
-# Windows:
-venv\Scripts\activate
-# macOS/Linux:
-# source venv/bin/activate
-
+.\venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env   # Configure SECRET_KEY and DATABASE_URL
-set FLASK_APP=run.py     # PowerShell: $env:FLASK_APP="run.py"
+Copy-Item .env.example .env   # Configure SECRET_KEY, DATABASE_URL, DATA_GOV_API_KEY, ADMIN_IMPORT_TOKEN
+$env:FLASK_APP = "run.py"
 flask db upgrade
 python run.py
-```
 
-The Flask API runs at `http://localhost:5000` (production WSGI: `gunicorn -w 4 -b 0.0.0.0:5000 run:app`).
-
-### 4. Frontend Setup & Startup
-
-```bash
+# 2. Frontend (second terminal)
 cd frontend
 npm install
-copy .env.example .env   # Configure VITE_API_URL=http://localhost:5000/api/v1
+Copy-Item .env.example .env   # VITE_API_URL=http://localhost:5000/api/v1
 npm run dev
 ```
-
-The React UI runs at `http://localhost:5173`.
 
 ---
 
 ## Running Tests & Production Build
 
-### Backend (Pytest)
-
-```bash
+```powershell
+# Backend tests (unit, mocked API routes, live PostgreSQL reads, rollback-isolated write tests)
 cd backend
 .\venv\Scripts\pytest -v
-```
 
-### Frontend (Vitest, ESLint, Vite Build)
-
-```bash
+# Frontend tests, ESLint, and Vite production build
 cd frontend
 npm test
 npm run lint
@@ -155,29 +82,16 @@ npm run build
 
 ---
 
-## API Endpoints Summary
+## Deployment Notes
 
-| Method & Path | Description |
-| :--- | :--- |
-| `GET /api/v1/health` | Verifies Flask API status and PostgreSQL `SELECT 1` connectivity (returns 503 if DB down) |
-| `POST /api/v1/validate` | Bulk validates up to 500 CINs/LLPINs and runs batched PostgreSQL lookups |
-| `GET /api/v1/companies/<cin>` | Validates CIN format and looks up matching row in `companies` |
-| `GET /api/v1/llps/<llpin>` | Validates LLPIN format and looks up matching row in `llps` |
-| `GET /api/v1/stats` | Returns total companies, total LLPs, data sources, and last dataset import metadata |
-
-Full request/response contracts are documented in [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
+- **Backend (Gunicorn WSGI):** `gunicorn -w 4 -b 0.0.0.0:5000 run:app` with `FLASK_ENV=production`, strong `SECRET_KEY`, strict `FRONTEND_URL`, and a strong `ADMIN_IMPORT_TOKEN` (production rejects unauthenticated import requests).
+- **Frontend:** Build static assets via `npm run build` (`frontend/dist/`) and configure SPA fallback to `index.html`.
+- **Database:** Keep `DATABASE_URL` password percent-encoded (`urllib.parse.quote(..., safe="")`) if it contains special characters such as `@`.
 
 ---
 
-## CSV Export
+## Dataset Coverage & Limitations
 
-Results displayed in the UI can be downloaded via **Export CSV**. Every row includes original input, normalized identifier, identifier type, format validity, validation status, database status, company/LLP name, registration status, state, incorporation year, company type, and detailed error/warning messages. All values are RFC 4180 escaped and neutralized against spreadsheet formula injection.
-
----
-
-## Current Limitations & Future Dataset Integration
-
-- **No External MCA API:** This application does not scrape websites or assume live MCA API connectivity.
-- **No Fabricated Records:** Local PostgreSQL tables ship empty of company/LLP rows; `NOT_FOUND` returns *"No matching record found in the currently available dataset."*
-- **FLLPIN Scope:** Foreign LLPINs (FLLPIN) are documented as out of scope for strict offline pattern validation until authoritative prefix rules are verified.
-- **Future Imports:** The database schema (`data_sources`, `dataset_imports`) is pre-built to support future CSV/Excel corporate dataset imports. See [`docs/FUTURE_DATASET_INTEGRATION.md`](docs/FUTURE_DATASET_INTEGRATION.md).
+- **Company Dataset Freshness:** The `data.gov.in` RoC Company Master Data resource notes baseline coverage up to 3 November 2023 alongside periodic dataset updates (`updated_date` tracked per sync). Dashboard counts reflect **only records imported into PostgreSQL**, not live MCA totals.
+- **LLP Master Data:** Official MCA CDM LLP downloads require manual CAPTCHA verification; upload downloaded `.csv` or `.xlsx` files via `/datasets`.
+- **Verification Boundary:** Structural validation confirms syntax only; absent local records return *"No matching record found in the currently available dataset."*

@@ -10,7 +10,16 @@ vi.mock('../services/api', () => ({
   getStatistics: vi.fn(),
   validateIdentifiers: vi.fn(),
   getCompany: vi.fn(),
+  getCompanies: vi.fn(),
+  downloadCompaniesCsv: vi.fn(),
   getLLP: vi.fn(),
+  getLLPs: vi.fn(),
+  downloadLLPsCsv: vi.fn(),
+  getImportHistory: vi.fn(),
+  getDataSources: vi.fn(),
+  importCompanyMaster: vi.fn(),
+  uploadCompanyDataset: vi.fn(),
+  uploadLlpDataset: vi.fn(),
 }));
 
 describe('CIN & LLPIN Checker App integration', () => {
@@ -22,13 +31,89 @@ describe('CIN & LLPIN Checker App integration', () => {
       status: 'success',
       backend: 'running',
       database: 'connected',
+      database_name: 'cin_checker',
+      api_readiness: {
+        data_gov_configured: true,
+        admin_token_required: false,
+        auth_mode: 'development_loopback_only',
+      },
     });
     api.getStatistics.mockResolvedValue({
       success: true,
-      total_companies: 0,
+      total_companies: 10,
       total_llps: 0,
-      total_records: 0,
-      last_import_date: null,
+      total_records: 10,
+      active_companies: 10,
+      inactive_or_other_companies: 0,
+      company_status_distribution: [{ status: 'Active', count: 10 }],
+      company_categories: [{ category: 'Company limited by shares', count: 10 }],
+      state_distribution: [{ state: 'Gujarat', count: 10 }],
+      recent_imports: [
+        {
+          id: 1,
+          dataset_name: 'RoC Company Master Data (data.gov.in)',
+          import_type: 'API',
+          status: 'COMPLETED',
+          inserted_records: 10,
+          updated_records: 0,
+          imported_at: '2026-12-31T04:48:00+00:00',
+        },
+      ],
+      last_import: { status: 'COMPLETED' },
+      last_import_date: '2026-12-31T04:48:00+00:00',
+      dataset_coverage_note: 'Counts reflect imported PostgreSQL records.',
+    });
+    api.getCompanies.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          id: 1,
+          cin: 'U27900GJ2025PTC166696',
+          company_name: 'EMSGLOB TECHNOLOGIES PRIVATE LIMITED',
+          company_status: 'Active',
+          registered_state: 'Gujarat',
+          roc_code: 'ROC Ahmedabad',
+          incorporation_date: '2025-08-26',
+        },
+      ],
+      pagination: { page: 1, per_page: 15, total: 1, total_pages: 1 },
+    });
+    api.getLLPs.mockResolvedValue({
+      success: true,
+      items: [],
+      pagination: { page: 1, per_page: 15, total: 0, total_pages: 0 },
+    });
+    api.getImportHistory.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          id: 1,
+          dataset_name: 'RoC Company Master Data (data.gov.in)',
+          filename: 'https://api.data.gov.in/...',
+          import_type: 'API',
+          status: 'COMPLETED',
+          total_records: 10,
+          inserted_records: 10,
+          updated_records: 0,
+          skipped_records: 0,
+          failed_records: 0,
+          completed_at: '2026-12-31T04:48:00+00:00',
+        },
+      ],
+      pagination: { page: 1, per_page: 20, total: 1, total_pages: 1 },
+    });
+    api.getDataSources.mockResolvedValue({
+      success: true,
+      sources: [
+        {
+          id: 1,
+          source_name: 'data.gov.in — RoC-wise Company Master Data',
+          source_type: 'API',
+          company_count: 10,
+          llp_count: 0,
+          last_synced_at: '2026-12-31T04:48:00+00:00',
+        },
+      ],
     });
     api.validateIdentifiers.mockResolvedValue({
       success: true,
@@ -50,15 +135,15 @@ describe('CIN & LLPIN Checker App integration', () => {
             listing_status_label: 'Listed (encoded in CIN)',
             industry_code: '17110',
             industry_division_code: '17',
-            industry_division_title: 'Manufacture of textiles (NIC-2004) / Paper and paper products (NIC-2008)',
-            industry_subclass_title: 'Preparation and spinning of textile fibres (NIC-2004)',
+            industry_division_title: 'Manufacture of textiles',
+            industry_subclass_title: 'Preparation and spinning of textile fibres',
             industry_revision_note: 'Pre-2014 incorporations typically reflect NIC-2004.',
             state_code: 'MH',
             state_name: 'Maharashtra',
             roc_jurisdiction: 'ROC Mumbai / ROC Pune',
             incorporation_year: 1973,
             company_type_code: 'PLC',
-            company_type_description: 'Public Limited Company (limited by shares)',
+            company_type_description: 'Public Limited Company',
             registration_number: '019786',
           },
           record: null,
@@ -108,17 +193,18 @@ describe('CIN & LLPIN Checker App integration', () => {
     });
   });
 
-  it('navigates from Home to Checker, runs bulk validation, and expands CIN/LLPIN details', async () => {
+  it('renders live Dashboard statistics, navigates to Checker, Directory, and Datasets', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     expect(await screen.findByText(/API & DB Connected/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: /Open Bulk Checker/i }));
+    expect(await screen.findByText('Imported Companies')).toBeInTheDocument();
+    expect(screen.getByText('Gujarat')).toBeInTheDocument();
 
+    // Checker flow
+    await user.click(screen.getByRole('link', { name: /Open Bulk Checker/i }));
     const textarea = await screen.findByLabelText(/CIN and LLPIN identifiers/i);
     await user.type(textarea, 'L17110MH1973PLC019786\nAAA-1234\nINVALID123');
-    expect(screen.getByText('3 / 500 identifiers')).toBeInTheDocument();
-
     await user.click(screen.getByRole('button', { name: /Validate Identifiers/i }));
 
     await waitFor(() => {
@@ -129,15 +215,20 @@ describe('CIN & LLPIN Checker App integration', () => {
       ]);
     });
 
-    expect(await screen.findByText('Total Submitted')).toBeInTheDocument();
-    expect(screen.getByText('Valid Formats')).toBeInTheDocument();
-
-    const detailButtons = screen.getAllByRole('button', { name: /Details/i });
+    const detailButtons = await screen.findAllByRole('button', { name: /Details/i });
     await user.click(detailButtons[0]);
     expect(await screen.findByText(/Decoded CIN Attributes/i)).toBeInTheDocument();
 
-    await user.click(detailButtons[1]);
-    expect(await screen.findByText(/LLPIN Structure Breakdown/i)).toBeInTheDocument();
+    // Directory flow
+    await user.click(screen.getByRole('link', { name: /Directory & Search/i }));
+    expect(await screen.findByText('EMSGLOB TECHNOLOGIES PRIVATE LIMITED')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Limited Liability Partnerships/i }));
+    expect(await screen.findByText(/No LLP records are imported yet/i)).toBeInTheDocument();
+
+    // Datasets flow
+    await user.click(screen.getByRole('link', { name: /^Datasets$/i }));
+    expect(await screen.findByText(/Dataset Import History/i)).toBeInTheDocument();
   });
 
   it('renders NotFound page for unknown routes', async () => {

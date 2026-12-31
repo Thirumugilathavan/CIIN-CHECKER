@@ -2,7 +2,7 @@
 
 Base URL (local development): `http://localhost:5000/api/v1`
 
-All endpoints communicate strictly via JSON (`Content-Type: application/json`). Production error responses never expose Python stack traces or database credentials.
+All JSON endpoints accept/return `application/json` (except CSV exports returning `text/csv; charset=utf-8` and multipart file uploads). Stack traces and credentials are never exposed in responses.
 
 ---
 
@@ -10,163 +10,92 @@ All endpoints communicate strictly via JSON (`Content-Type: application/json`). 
 
 **`GET /api/v1/health`**
 
-Verifies Flask API availability and runs a lightweight `SELECT 1` check against PostgreSQL.
+Verifies Flask API availability, PostgreSQL connectivity (`SELECT current_database()`), `DATA_GOV_API_KEY` presence, and admin import guard mode.
 
-### Responses
-
-- **200 OK** (Database connected):
-
+- **200 OK**:
 ```json
 {
   "status": "success",
   "backend": "running",
-  "database": "connected"
+  "database": "connected",
+  "database_name": "cin_checker",
+  "api_readiness": {
+    "data_gov_configured": true,
+    "admin_token_required": false,
+    "auth_mode": "development_loopback_only"
+  }
 }
 ```
-
-- **503 Service Unavailable** (PostgreSQL unreachable):
-
-```json
-{
-  "status": "error",
-  "backend": "running",
-  "database": "disconnected",
-  "message": "PostgreSQL database connection is unavailable."
-}
-```
+- **503 Service Unavailable** when PostgreSQL is disconnected.
 
 ---
 
 ## 2. Bulk Identifier Validation
 
-**`POST /api/v1/validate`**
+**`POST /api/v1/validate`** (Max **500** identifiers per request)
 
-Accepts up to **500** identifiers in one request, normalizes each input, classifies it as `CIN`, `LLPIN`, or `UNKNOWN`, runs format validation, and executes batched PostgreSQL lookups for structurally valid identifiers.
+Validates mixed CIN/LLPIN/unknown inputs and runs batched `IN` queries against `companies` and `llps`.
 
-### Request Body
-
+### Request
 ```json
 {
-  "identifiers": [
-    "L17110MH1973PLC019786",
-    "AAA-1234",
-    "INVALID123"
-  ]
+  "identifiers": ["U27900GJ2025PTC166696", "AAA-1234", "INVALID123"]
 }
 ```
 
-### Responses
-
-- **200 OK**:
-
-```json
-{
-  "success": true,
-  "total": 3,
-  "summary": {
-    "total": 3,
-    "valid_format": 2,
-    "invalid_format": 1,
-    "unknown_identifier": 1,
-    "found_in_database": 0,
-    "not_found_in_database": 2,
-    "cin_count": 1,
-    "llpin_count": 1
-  },
-  "results": [
-    {
-      "original_input": "L17110MH1973PLC019786",
-      "normalized_identifier": "L17110MH1973PLC019786",
-      "identifier_type": "CIN",
-      "format_valid": true,
-      "validation_status": "VALID_FORMAT",
-      "database_status": "NOT_FOUND",
-      "message": "No matching record found in the currently available dataset.",
-      "errors": [],
-      "warnings": [],
-      "notes": [],
-      "decoded": {
-        "listing_indicator": "L",
-        "listing_status_label": "Listed (encoded in CIN)",
-        "industry_code": "17110",
-        "industry_division_code": "17",
-        "industry_division_title": "Manufacture of textiles (NIC-2004) / Paper and paper products (NIC-2008)",
-        "industry_subclass_title": "Preparation and spinning of textile fibres (NIC-2004)",
-        "industry_revision_note": "Pre-2014 incorporations typically reflect NIC-2004 (or NIC-1998) classifications; later MCA migrations use NIC-2008.",
-        "state_code": "MH",
-        "state_name": "Maharashtra",
-        "roc_jurisdiction": "ROC Mumbai / ROC Pune",
-        "state_is_legacy": false,
-        "incorporation_year": 1973,
-        "incorporation_year_era_note": null,
-        "company_type_code": "PLC",
-        "company_type_description": "Public Limited Company (limited by shares)",
-        "company_type_category_group": "Public",
-        "company_type_recognized": true,
-        "registration_number": "019786"
-      },
-      "record": null
-    }
-  ]
-}
-```
-
-- **400 Bad Request**:
-  - `MALFORMED_JSON`: Invalid JSON syntax
-  - `UNSUPPORTED_MEDIA_TYPE`: Missing `application/json` content type
-  - `INVALID_PAYLOAD` / `INVALID_IDENTIFIERS_FIELD`: Missing or non-array `identifiers`
-  - `BATCH_LIMIT_EXCEEDED`: More than 500 items submitted
-- **413 Payload Too Large**: Request body exceeds `MAX_CONTENT_LENGTH` (default 1 MB)
-- **503 Service Unavailable** (`DATABASE_UNAVAILABLE`): PostgreSQL query failed
+### Statuses Returned per Item
+- `validation_status`: `VALID_FORMAT` | `INVALID_FORMAT` | `UNKNOWN_IDENTIFIER`
+- `database_status`: `FOUND` | `NOT_FOUND` | `NOT_CHECKED`
+- When `NOT_FOUND`, `message` is `"No matching record found in the currently available dataset."`
 
 ---
 
-## 3. Single Company Lookup
+## 3. Companies Endpoints
 
-**`GET /api/v1/companies/<cin>`**
-
-Normalizes and validates `<cin>`, then queries `companies`.
-
-### Status Codes
-
-- **200 OK**: Valid CIN format and matching record `FOUND` in `companies`
-- **400 Bad Request**: `INVALID_FORMAT` (`database_status: "NOT_CHECKED"`)
-- **404 Not Found**: Valid CIN format (`format_valid: true`), `database_status: "NOT_FOUND"`, message `"No matching record found in the currently available dataset."`
-- **503 Service Unavailable**: PostgreSQL unavailable
+- **`GET /api/v1/companies`**: Paginated company listing with search & filters (`page`, `per_page`, `q`, `status`, `state`, `category`, `company_class`).
+- **`GET /api/v1/companies/export`**: Downloads filtered company records from PostgreSQL as formula-safe CSV.
+- **`GET /api/v1/companies/<cin>`**: Validates CIN format (`400` on invalid syntax) and returns full company record (`200` if `FOUND`, `404` if `NOT_FOUND`).
 
 ---
 
-## 4. Single LLP Lookup
+## 4. LLPs Endpoints
 
-**`GET /api/v1/llps/<llpin>`**
-
-Normalizes and validates `<llpin>` (supporting canonical `AAA-1234` and compact `AAA1234`), then queries `llps`.
-
-### Status Codes
-
-- **200 OK**: Valid LLPIN format and matching record `FOUND` in `llps`
-- **400 Bad Request**: `INVALID_FORMAT` (`database_status: "NOT_CHECKED"`)
-- **404 Not Found**: Valid LLPIN format (`format_valid: true`), `database_status: "NOT_FOUND"`, message `"No matching record found in the currently available dataset."`
-- **503 Service Unavailable**: PostgreSQL unavailable
+- **`GET /api/v1/llps`**: Paginated LLP listing with search & filters (`page`, `per_page`, `q`, `status`, `state`).
+- **`GET /api/v1/llps/export`**: Downloads filtered LLP records from PostgreSQL as formula-safe CSV.
+- **`GET /api/v1/llps/<llpin>`**: Validates/normalizes LLPIN (`AAA-1234`) and returns LLP record (`200` if `FOUND`, `404` if `NOT_FOUND`).
 
 ---
 
-## 5. Dataset Statistics
+## 5. Dashboard Statistics
 
 **`GET /api/v1/stats`**
 
-Returns live table counts and dataset import metadata from PostgreSQL.
+Returns live PostgreSQL-derived counts and distributions:
+- `total_companies`, `total_llps`, `total_records`
+- `active_companies`, `inactive_or_other_companies`
+- `company_status_distribution`, `llp_status_distribution`
+- `company_categories`, `company_classes`, `state_distribution`
+- `data_sources`, `recent_imports`, `import_summary`, `last_import`, `last_import_date`
+- `dataset_coverage_note`
 
-### 200 OK Example
+---
 
-```json
-{
-  "success": true,
-  "total_companies": 0,
-  "total_llps": 0,
-  "total_records": 0,
-  "data_sources": [],
-  "last_import": null,
-  "last_import_date": null
-}
-```
+## 6. Dataset Sources, Import History & Admin Import Endpoints
+
+- **`GET /api/v1/sources`**: Lists all `data_sources` with `company_count` and `llp_count`.
+- **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`).
+- **`GET /api/v1/imports/<id>`**: Detailed import record including `error_summary`.
+
+### Protected Administrative Import Endpoints
+
+Protected by `require_admin_access`:
+- When `ADMIN_IMPORT_TOKEN` is configured, requires header `X-Admin-Token: <token>` (or `Authorization: Bearer <token>`).
+- When `ADMIN_IMPORT_TOKEN` is blank: blocked (`403`) in production; restricted to localhost loopback in development.
+
+1. **`POST /api/v1/import/company-master`**
+   - Body: `{ "limit": 10, "page_size": 10, "offset": 0 }` (`limit` and `page_size` capped at `1..100`).
+   - Fetches from `data.gov.in` using server-side `DATA_GOV_API_KEY` + `User-Agent: CIN-LLPIN-Checker/1.0`, normalizes all 16 fields, deduplicates, upserts by CIN, and records a `DatasetImport` log.
+2. **`POST /api/v1/import/companies/upload`**
+   - Multipart form upload (`file`: `.csv` or `.xlsx`, max 5 MB, max 5,000 rows).
+3. **`POST /api/v1/import/llps/upload`**
+   - Multipart form upload (`file`: `.csv` or `.xlsx`, max 5 MB, max 5,000 rows) for MCA CDM / manual LLP datasets.

@@ -1,7 +1,8 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 
 def _parse_int_env(name: str, default: int) -> int:
@@ -49,10 +50,17 @@ class BaseConfig:
         "pool_recycle": 300,
     }
     CORS_ORIGINS = _parse_origins(os.getenv("FRONTEND_URL"))
-    MAX_CONTENT_LENGTH = _parse_int_env("MAX_CONTENT_LENGTH", 1024 * 1024)  # 1 MB
     MAX_BULK_IDENTIFIERS = 500
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
     PROPAGATE_EXCEPTIONS = False
+    DATA_GOV_API_KEY = os.getenv("DATA_GOV_API_KEY", "")
+    DATA_GOV_API_BASE_URL = os.getenv(
+        "DATA_GOV_API_BASE_URL",
+        "https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a",
+    )
+    ADMIN_IMPORT_TOKEN = os.getenv("ADMIN_IMPORT_TOKEN", "")
+    MAX_UPLOAD_FILE_BYTES = _parse_int_env("MAX_UPLOAD_FILE_BYTES", 5 * 1024 * 1024)  # 5 MB
+    MAX_CONTENT_LENGTH = _parse_int_env("MAX_CONTENT_LENGTH", 6 * 1024 * 1024)  # 6 MB for CSV/XLSX uploads
 
 
 class DevelopmentConfig(BaseConfig):

@@ -17,6 +17,12 @@ class LLP(db.Model):
     incorporation_date = db.Column(db.Date, nullable=True)
     registered_state = db.Column(db.String(100), nullable=True, index=True)
     roc_code = db.Column(db.String(100), nullable=True)
+    registered_office_address = db.Column(db.Text, nullable=True)
+    obligation_of_contribution = db.Column(db.Numeric(20, 2), nullable=True)
+    number_of_partners = db.Column(db.Integer, nullable=True)
+    number_of_designated_partners = db.Column(db.Integer, nullable=True)
+    industrial_activity = db.Column(db.Text, nullable=True)
+    raw_source_data = db.Column(db.JSON, nullable=True)
     source_id = db.Column(
         db.BigInteger,
         db.ForeignKey("data_sources.id", ondelete="SET NULL"),
@@ -42,6 +48,15 @@ class LLP(db.Model):
             ),
             "registered_state": self.registered_state,
             "roc_code": self.roc_code,
+            "registered_office_address": self.registered_office_address,
+            "obligation_of_contribution": (
+                str(self.obligation_of_contribution)
+                if self.obligation_of_contribution is not None
+                else None
+            ),
+            "number_of_partners": self.number_of_partners,
+            "number_of_designated_partners": self.number_of_designated_partners,
+            "industrial_activity": self.industrial_activity,
             "source_id": self.source_id,
             "source": self.source.to_dict() if self.source else None,
             "last_verified_at": (

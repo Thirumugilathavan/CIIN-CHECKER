@@ -190,6 +190,22 @@ export default function ResultCard({ item }) {
             {isCin && (
               <>
                 <div className="detail-field">
+                  <div className="detail-field-label">Listing &amp; Class</div>
+                  <div className="detail-field-value">
+                    {[item.record.listing_status, item.record.company_class]
+                      .filter(Boolean)
+                      .join(' · ') || 'Not available'}
+                  </div>
+                </div>
+                <div className="detail-field">
+                  <div className="detail-field-label">Category &amp; Subcategory</div>
+                  <div className="detail-field-value">
+                    {[item.record.company_category, item.record.company_subcategory]
+                      .filter(Boolean)
+                      .join(' · ') || 'Not available'}
+                  </div>
+                </div>
+                <div className="detail-field">
                   <div className="detail-field-label">Authorized / Paid-up Capital</div>
                   <div className="detail-field-value">
                     {formatCurrencyINR(item.record.authorized_capital)} /{' '}
@@ -197,17 +213,52 @@ export default function ResultCard({ item }) {
                   </div>
                 </div>
                 <div className="detail-field">
-                  <div className="detail-field-label">Class &amp; Subcategory</div>
+                  <div className="detail-field-label">NIC / Industrial Classification</div>
                   <div className="detail-field-value">
-                    {[item.record.company_class, item.record.company_subcategory]
+                    {[item.record.nic_code, item.record.industrial_classification]
                       .filter(Boolean)
-                      .join(' · ') || 'Not available'}
+                      .join(' — ') || 'Not available'}
+                  </div>
+                </div>
+                <div className="detail-field">
+                  <div className="detail-field-label">Registered Office Address</div>
+                  <div className="detail-field-value">
+                    {item.record.registered_office_address || 'Not available'}
+                  </div>
+                </div>
+              </>
+            )}
+            {isLlpin && (
+              <>
+                <div className="detail-field">
+                  <div className="detail-field-label">Obligation of Contribution</div>
+                  <div className="detail-field-value">
+                    {formatCurrencyINR(item.record.obligation_of_contribution)}
+                  </div>
+                </div>
+                <div className="detail-field">
+                  <div className="detail-field-label">Partners / Designated</div>
+                  <div className="detail-field-value">
+                    {item.record.number_of_partners ?? '—'} /{' '}
+                    {item.record.number_of_designated_partners ?? '—'}
+                  </div>
+                </div>
+                <div className="detail-field">
+                  <div className="detail-field-label">Industrial Activity</div>
+                  <div className="detail-field-value">
+                    {item.record.industrial_activity || 'Not available'}
+                  </div>
+                </div>
+                <div className="detail-field">
+                  <div className="detail-field-label">Registered Office Address</div>
+                  <div className="detail-field-value">
+                    {item.record.registered_office_address || 'Not available'}
                   </div>
                 </div>
               </>
             )}
             <div className="detail-field">
-              <div className="detail-field-label">Data Source &amp; Last Verified</div>
+              <div className="detail-field-label">Data Source &amp; Last Imported</div>
               <div className="detail-field-value">
                 {item.record.source?.source_name || 'Local database'} ·{' '}
                 {formatIsoDate(item.record.last_verified_at)}

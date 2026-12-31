@@ -64,21 +64,35 @@ export default function Navbar({ health }) {
             className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
             onClick={() => setMenuOpen(false)}
           >
-            Home
+            Dashboard
           </NavLink>
           <NavLink
             to="/checker"
             className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
             onClick={() => setMenuOpen(false)}
           >
-            Checker
+            Bulk Checker
+          </NavLink>
+          <NavLink
+            to="/directory"
+            className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
+            onClick={() => setMenuOpen(false)}
+          >
+            Directory &amp; Search
+          </NavLink>
+          <NavLink
+            to="/datasets"
+            className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
+            onClick={() => setMenuOpen(false)}
+          >
+            Datasets
           </NavLink>
           <NavLink
             to="/about"
             className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}
             onClick={() => setMenuOpen(false)}
           >
-            About &amp; Format Rules
+            About
           </NavLink>
         </nav>
       </div>
