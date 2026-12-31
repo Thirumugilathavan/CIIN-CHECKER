@@ -40,6 +40,10 @@ Configure `backend\.env` (never commit `.env`):
 - `FRONTEND_URL`: `http://localhost:5173`
 - `DATA_GOV_API_KEY`: your `data.gov.in` API key
 - `DATA_GOV_API_BASE_URL`: `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a`
+- `DATA_GOV_BATCH_SIZE`: API records per paginated batch (default `100`, max `500`)
+- `DATA_GOV_REQUEST_TIMEOUT`: API HTTP timeout in seconds (default `60`)
+- `DATA_GOV_MAX_RETRIES`: automatic retry attempts with exponential backoff (default `4`)
+- `DATA_GOV_PAGE_DELAY_SECONDS`: inter-page delay in seconds (default `0.25`)
 - `ADMIN_IMPORT_TOKEN`: optional secret token protecting `/api/v1/import/*` (required in production)
 - `MAX_UPLOAD_FILE_BYTES`: max upload size per CSV/XLSX dataset file (default `26214400` = 25 MB)
 - `MAX_CONTENT_LENGTH`: Flask multipart request cap including headers/mapping JSON (default `27262976` = 26 MB)
@@ -77,11 +81,11 @@ Open `http://localhost:5173`.
 ## 5. Tests & Production Build
 
 ```powershell
-# Backend tests (48 tests including live PostgreSQL reads and isolated rollback writes)
+# Backend tests (53 tests including durable job lifecycle, live PostgreSQL reads, and isolated rollback writes)
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend tests, lint, and production bundle
+# Frontend tests (9 tests), ESLint, and production bundle
 cd frontend
 npm test
 npm run lint

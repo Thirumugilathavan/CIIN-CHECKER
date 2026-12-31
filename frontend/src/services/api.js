@@ -218,6 +218,110 @@ export async function importCompanyMaster({ limit = 10, page_size = 10, offset =
   }
 }
 
+export async function testCompanyMasterApi(adminToken = '') {
+  try {
+    const response = await apiClient.get('/import/company-master/test', {
+      headers: buildAdminHeaders(adminToken),
+      timeout: 30000,
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function getCompanyImportStatus(importId = null) {
+  try {
+    const params = importId ? { import_id: importId } : {};
+    const response = await apiClient.get('/import/company-master/status', { params });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function startCompanyMasterImport(
+  { batch_size = 100, limit = null, offset = 0, resume_from_last = false },
+  adminToken = ''
+) {
+  try {
+    const body = { batch_size, offset, resume_from_last };
+    if (limit !== null && limit !== '' && limit !== undefined) {
+      body.limit = Number(limit);
+    }
+    const response = await apiClient.post('/import/company-master/start', body, {
+      headers: buildAdminHeaders(adminToken),
+      timeout: 30000,
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function pauseCompanyMasterImport(importId = null, adminToken = '') {
+  try {
+    const body = importId ? { import_id: importId } : {};
+    const response = await apiClient.post('/import/company-master/pause', body, {
+      headers: buildAdminHeaders(adminToken),
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function resumeCompanyMasterImport(
+  { import_id = null, batch_size = null, limit = null } = {},
+  adminToken = ''
+) {
+  try {
+    const body = {};
+    if (import_id) body.import_id = import_id;
+    if (batch_size) body.batch_size = Number(batch_size);
+    if (limit) body.limit = Number(limit);
+    const response = await apiClient.post('/import/company-master/resume', body, {
+      headers: buildAdminHeaders(adminToken),
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function cancelCompanyMasterImport(importId = null, adminToken = '') {
+  try {
+    const body = importId ? { import_id: importId } : {};
+    const response = await apiClient.post('/import/company-master/cancel', body, {
+      headers: buildAdminHeaders(adminToken),
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function retryCompanyMasterFailedBatches(importId = null, adminToken = '') {
+  try {
+    const body = importId ? { import_id: importId } : {};
+    const response = await apiClient.post('/import/company-master/retry-failed', body, {
+      headers: buildAdminHeaders(adminToken),
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function getImportBatches(importId, params = {}) {
+  try {
+    const response = await apiClient.get(`/imports/${encodeURIComponent(importId)}/batches`, { params });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
 export async function previewDatasetFile(file, datasetKind = 'llp', adminToken = '') {
   try {
     const formData = new FormData();

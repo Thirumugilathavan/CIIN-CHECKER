@@ -9,7 +9,7 @@ def utcnow() -> datetime:
 class Company(db.Model):
     __tablename__ = "companies"
 
-    id = db.Column(db.BigInteger, primary_key=True)
+    id = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"), primary_key=True)
     cin = db.Column(db.String(21), unique=True, nullable=False, index=True)
     company_name = db.Column(db.Text, nullable=False, index=True)
     company_status = db.Column(db.String(100), nullable=True, index=True)
@@ -17,11 +17,11 @@ class Company(db.Model):
     company_class = db.Column(db.String(100), nullable=True, index=True)
     company_category = db.Column(db.String(150), nullable=True, index=True)
     company_subcategory = db.Column(db.String(150), nullable=True)
-    incorporation_date = db.Column(db.Date, nullable=True)
+    incorporation_date = db.Column(db.Date, nullable=True, index=True)
     registration_year = db.Column(db.Integer, nullable=True)
     state_code = db.Column(db.String(2), nullable=True, index=True)
     registered_state = db.Column(db.String(100), nullable=True, index=True)
-    roc_code = db.Column(db.String(100), nullable=True)
+    roc_code = db.Column(db.String(100), nullable=True, index=True)
     authorized_capital = db.Column(db.Numeric(20, 2), nullable=True)
     paid_up_capital = db.Column(db.Numeric(20, 2), nullable=True)
     registered_office_address = db.Column(db.Text, nullable=True)

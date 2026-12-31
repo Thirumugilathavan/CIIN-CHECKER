@@ -85,9 +85,11 @@ Returns live PostgreSQL-derived counts and distributions:
 ## 6. Dataset Sources, Import History & Admin Import Endpoints
 
 - **`GET /api/v1/sources`**: Lists all `data_sources` with `company_count` and `llp_count`.
-- **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`), including `rejected_count`.
+- **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`), including `rejected_count`, `progress_percent`, `current_offset`, and `failed_batches_count`.
 - **`GET /api/v1/imports/<id>`**: Detailed import record including `error_summary` and `rejected_count`.
+- **`GET /api/v1/imports/<id>/batches`**: Paginated batch-level execution telemetry (`batch_number`, `offset`, `batch_limit`, `records_fetched`, `inserted_records`, `updated_records`, `skipped_records`, `failed_records`, `status`, `duration_ms`).
 - **`GET /api/v1/imports/<id>/errors/export`**: Downloads failed/rejected rows for an import run as formula-safe CSV (`row_number`, `identifier`, `error`, `raw_data`).
+- **`GET /api/v1/import/company-master/status`**: Returns active/latest `BACKGROUND_API` company sync job status, progress percentage, offset checkpoint, worker state, and last 15 batches.
 
 ### Protected Administrative Import Endpoints
 
@@ -95,12 +97,23 @@ Protected by `require_admin_access`:
 - When `ADMIN_IMPORT_TOKEN` is configured, requires header `X-Admin-Token: <token>` (or `Authorization: Bearer <token>`).
 - When `ADMIN_IMPORT_TOKEN` is blank: blocked (`403`) in production; restricted to localhost loopback in development.
 
-1. **`POST /api/v1/import/company-master`**
-   - Body: `{ "limit": 10, "page_size": 10, "offset": 0 }` (`limit` and `page_size` capped at `1..100`).
-   - Fetches from `data.gov.in` using server-side `DATA_GOV_API_KEY` + `User-Agent: CIN-LLPIN-Checker/1.0`, normalizes all 16 fields, deduplicates, upserts by CIN, and records a `DatasetImport` log.
-2. **`POST /api/v1/import/preview`**
+1. **`GET /api/v1/import/company-master/test`**
+   - Verifies live `data.gov.in` connectivity, returns `total_available` (`3,738,721`), `updated_date`, `latency_ms`, `recommended_batch_size`, and coverage disclaimer without exposing credentials.
+2. **`POST /api/v1/import/company-master/start`**
+   - Starts a durable resumable background worker (`202 Accepted`). Body: `{ "batch_size": 100, "limit": 200, "offset": 0, "resume_from_last": false }` (`batch_size` `1..500`; omit `limit` for full dataset sync). Prevents simultaneous conflicting jobs (`409 IMPORT_ALREADY_RUNNING`).
+3. **`POST /api/v1/import/company-master/pause`**
+   - Signals active job to pause cleanly after committing its current batch, preserving `current_offset`.
+4. **`POST /api/v1/import/company-master/resume`**
+   - Resumes a `PAUSED`, `INTERRUPTED`, `PARTIAL`, `FAILED`, or `CANCELLED` job directly from its checkpointed `current_offset` (`202 Accepted`).
+5. **`POST /api/v1/import/company-master/cancel`**
+   - Safely cancels a running or paused job after committing any completed batch, retaining all imported rows.
+6. **`POST /api/v1/import/company-master/retry-failed`**
+   - Replays any `failed_offsets` recorded on a partial/interrupted job (`202 Accepted`).
+7. **`POST /api/v1/import/company-master`**
+   - Controlled synchronous import. Body: `{ "limit": 10, "page_size": 10, "offset": 0 }` (`limit` and `page_size` capped at `1..100`).
+8. **`POST /api/v1/import/preview`**
    - Multipart form upload (`file`: `.csv` or `.xlsx`, `dataset_kind`: `llp` | `company`). Returns `headers`, first 5 `sample_rows`, `total_rows`, `auto_mapping`, and `target_fields` for manual column mapping review before import.
-3. **`POST /api/v1/import/companies/upload`**
+9. **`POST /api/v1/import/companies/upload`**
    - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`).
-4. **`POST /api/v1/import/llps/upload`**
-   - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`) for MCA CDM / manual LLP datasets. Performs non-destructive upserts and preserves existing valid DB fields.
+10. **`POST /api/v1/import/llps/upload`**
+    - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`) for MCA CDM / manual LLP datasets. Performs non-destructive upserts and preserves existing valid DB fields.

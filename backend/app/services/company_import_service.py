@@ -289,7 +289,7 @@ def _upsert_non_destructive_company(
 def _upsert_company_batch(
     rows: list[dict[str, Any]],
     source_id: int,
-    seen_cins_in_import: set[str],
+    seen_cins_in_import: set[str] | None,
     sample_errors: list[dict[str, Any]],
     rejected_rows: list[dict[str, Any]],
     row_offset: int = 0,
@@ -298,6 +298,7 @@ def _upsert_company_batch(
     now = datetime.now(timezone.utc)
     counts = {"inserted": 0, "updated": 0, "skipped": 0, "failed": 0}
     valid_records: list[tuple[int, dict[str, Any]]] = []
+    batch_seen: set[str] = seen_cins_in_import if seen_cins_in_import is not None else set()
 
     for idx, raw_row in enumerate(rows, start=1):
         row_num = row_offset + idx
@@ -319,11 +320,11 @@ def _upsert_company_batch(
             continue
 
         cin = normalized["cin"]
-        if cin in seen_cins_in_import:
+        if cin in batch_seen:
             counts["skipped"] += 1
             continue
 
-        seen_cins_in_import.add(cin)
+        batch_seen.add(cin)
         valid_records.append((row_num, normalized))
 
     if not valid_records:

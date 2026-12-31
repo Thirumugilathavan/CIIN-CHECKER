@@ -10,13 +10,15 @@ from app.routes import companies_bp, health_bp, imports_bp, llps_bp, stats_bp, v
 from app.schemas.response import build_error_response
 
 
-def create_app(config_name: str | None = None) -> Flask:
+def create_app(config_name: str | None = None, config_overrides: dict | None = None) -> Flask:
     """Flask application factory for the CIN & LLPIN Checker API."""
     env_name = config_name or os.getenv("FLASK_ENV", "development")
     config_cls = CONFIG_BY_NAME.get(env_name, CONFIG_BY_NAME["development"])
 
     app = Flask(__name__)
     app.config.from_object(config_cls)
+    if config_overrides:
+        app.config.update(config_overrides)
 
     _configure_logging(app)
 

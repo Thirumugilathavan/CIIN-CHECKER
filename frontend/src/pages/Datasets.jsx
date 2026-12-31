@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   CloudDownload,
   Database,
@@ -8,15 +8,23 @@ import {
   KeyRound,
   RefreshCw,
 } from 'lucide-react';
+import CompanyApiImportPanel from '../components/CompanyApiImportPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import {
+  cancelCompanyMasterImport,
   downloadImportRejectedCsv,
+  getCompanyImportStatus,
   getDataSources,
   getImportHistory,
   getStatistics,
   importCompanyMaster,
+  pauseCompanyMasterImport,
   previewDatasetFile,
+  resumeCompanyMasterImport,
+  retryCompanyMasterFailedBatches,
+  startCompanyMasterImport,
+  testCompanyMasterApi,
   uploadCompanyDataset,
   uploadLlpDataset,
 } from '../services/api';
@@ -47,17 +55,31 @@ export default function Datasets({ health, onRefreshSystem }) {
   const [error, setError] = useState(null);
   const [expandedImportId, setExpandedImportId] = useState(null);
 
+  // Resumable Company API Sync Console state
+  const [syncBatchSize, setSyncBatchSize] = useState(100);
+  const [syncTargetLimit, setSyncTargetLimit] = useState('100');
+  const [syncOffset, setSyncOffset] = useState(0);
+  const [jobStatusData, setJobStatusData] = useState(null);
+  const [apiTestResult, setApiTestResult] = useState(null);
+  const [testingApi, setTestingApi] = useState(false);
+  const [controlLoading, setControlLoading] = useState('');
+  const wasActiveRef = useRef(false);
+
   const loadMetadata = useCallback(async () => {
     setLoadingHistory(true);
     try {
-      const [impRes, srcRes, statsRes] = await Promise.all([
+      const [impRes, srcRes, statsRes, jobStatusRes] = await Promise.all([
         getImportHistory({ page: 1, per_page: 20 }),
         getDataSources(),
         getStatistics(),
+        getCompanyImportStatus().catch(() => null),
       ]);
       setImports(impRes.items || []);
       setSources(srcRes.sources || []);
       setDbStats(statsRes);
+      if (jobStatusRes) {
+        setJobStatusData(jobStatusRes);
+      }
     } catch (err) {
       setError(err.message || 'Failed to load dataset history.');
     } finally {
@@ -68,6 +90,140 @@ export default function Datasets({ health, onRefreshSystem }) {
   useEffect(() => {
     loadMetadata();
   }, [loadMetadata]);
+
+  const activeJobStatus = jobStatusData?.job?.status;
+  useEffect(() => {
+    const isActive =
+      activeJobStatus === 'QUEUED' ||
+      activeJobStatus === 'RUNNING' ||
+      activeJobStatus === 'PAUSING';
+
+    if (wasActiveRef.current && !isActive) {
+      loadMetadata();
+      onRefreshSystem?.();
+    }
+    wasActiveRef.current = isActive;
+
+    if (!isActive) {
+      return undefined;
+    }
+
+    const timer = setInterval(async () => {
+      try {
+        const res = await getCompanyImportStatus();
+        setJobStatusData(res);
+      } catch {
+        // Ignore transient poll errors; next interval retries cleanly
+      }
+    }, 2000);
+
+    return () => clearInterval(timer);
+  }, [activeJobStatus, loadMetadata, onRefreshSystem]);
+
+  const handleRefreshJobStatus = async () => {
+    try {
+      const res = await getCompanyImportStatus();
+      setJobStatusData(res);
+    } catch (err) {
+      setError(err.message || 'Failed to refresh company import status.');
+    }
+  };
+
+  const handleTestApiConnection = async () => {
+    setTestingApi(true);
+    setError(null);
+    try {
+      const res = await testCompanyMasterApi(adminToken);
+      setApiTestResult(res);
+    } catch (err) {
+      setApiTestResult(null);
+      setError(err.message || 'Failed to verify data.gov.in API connection.');
+    } finally {
+      setTestingApi(false);
+    }
+  };
+
+  const handleStartBackgroundImport = async () => {
+    setControlLoading('start');
+    setError(null);
+    try {
+      await startCompanyMasterImport(
+        {
+          batch_size: Number(syncBatchSize) || 100,
+          limit: syncTargetLimit === '' ? null : Number(syncTargetLimit),
+          offset: Number(syncOffset) || 0,
+        },
+        adminToken
+      );
+      await loadMetadata();
+    } catch (err) {
+      setError(err.message || 'Failed to start company master import.');
+    } finally {
+      setControlLoading('');
+    }
+  };
+
+  const handlePauseImport = async (importId) => {
+    setControlLoading('pause');
+    setError(null);
+    try {
+      await pauseCompanyMasterImport(importId, adminToken);
+      await handleRefreshJobStatus();
+    } catch (err) {
+      setError(err.message || 'Failed to pause company master import.');
+    } finally {
+      setControlLoading('');
+    }
+  };
+
+  const handleResumeImport = async (importId) => {
+    setControlLoading('resume');
+    setError(null);
+    try {
+      await resumeCompanyMasterImport(
+        {
+          import_id: importId,
+          batch_size: Number(syncBatchSize) || null,
+          limit: syncTargetLimit === '' ? null : Number(syncTargetLimit),
+        },
+        adminToken
+      );
+      await loadMetadata();
+    } catch (err) {
+      setError(err.message || 'Failed to resume company master import.');
+    } finally {
+      setControlLoading('');
+    }
+  };
+
+  const handleCancelImport = async (importId) => {
+    if (!window.confirm('Cancel this company master import? Committed batches will be preserved.')) {
+      return;
+    }
+    setControlLoading('cancel');
+    setError(null);
+    try {
+      await cancelCompanyMasterImport(importId, adminToken);
+      await loadMetadata();
+    } catch (err) {
+      setError(err.message || 'Failed to cancel company master import.');
+    } finally {
+      setControlLoading('');
+    }
+  };
+
+  const handleRetryFailedBatches = async (importId) => {
+    setControlLoading('retry');
+    setError(null);
+    try {
+      await retryCompanyMasterFailedBatches(importId, adminToken);
+      await loadMetadata();
+    } catch (err) {
+      setError(err.message || 'Failed to retry failed batches.');
+    } finally {
+      setControlLoading('');
+    }
+  };
 
   const handleFileSelectAndPreview = async (file, kind) => {
     if (kind === 'company') {
@@ -268,6 +424,28 @@ export default function Datasets({ health, onRefreshSystem }) {
       </section>
 
       <ErrorMessage message={error} onDismiss={() => setError(null)} />
+
+      {/* Durable Resumable Company Master Sync Console */}
+      <CompanyApiImportPanel
+        jobStatusData={jobStatusData}
+        apiTestResult={apiTestResult}
+        batchSize={syncBatchSize}
+        setBatchSize={setSyncBatchSize}
+        targetLimit={syncTargetLimit}
+        setTargetLimit={setSyncTargetLimit}
+        offset={syncOffset}
+        setOffset={setSyncOffset}
+        testingApi={testingApi}
+        controlLoading={controlLoading}
+        onTestApi={handleTestApiConnection}
+        onStart={handleStartBackgroundImport}
+        onPause={handlePauseImport}
+        onResume={handleResumeImport}
+        onCancel={handleCancelImport}
+        onRetryFailed={handleRetryFailedBatches}
+        onRefreshStatus={handleRefreshJobStatus}
+        onDownloadRejected={(id) => downloadImportRejectedCsv(id)}
+      />
 
       {/* Progress Banner */}
       {actionLoading && (
@@ -633,9 +811,14 @@ export default function Datasets({ health, onRefreshSystem }) {
                             className={`badge ${
                               imp.status === 'COMPLETED'
                                 ? 'badge--valid'
-                                : imp.status === 'PARTIAL'
-                                  ? 'badge--warning'
-                                  : 'badge--invalid'
+                                : imp.status === 'RUNNING' || imp.status === 'QUEUED'
+                                  ? 'badge--type'
+                                  : imp.status === 'PARTIAL' ||
+                                      imp.status === 'PAUSED' ||
+                                      imp.status === 'PAUSING' ||
+                                      imp.status === 'INTERRUPTED'
+                                    ? 'badge--warning'
+                                    : 'badge--invalid'
                             }`}
                           >
                             {imp.status}

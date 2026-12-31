@@ -40,12 +40,26 @@ def fetch_company_master_page(
     *,
     limit: int = 100,
     offset: int = 0,
-    max_retries: int = 3,
-    timeout: int = 25,
+    max_retries: int | None = None,
+    timeout: int | None = None,
+    backoff_base: float | None = None,
 ) -> dict[str, Any]:
     """Fetch a single paginated slice of RoC company master data from data.gov.in."""
     api_key = (current_app.config.get("DATA_GOV_API_KEY") or "").strip()
     base_url = (current_app.config.get("DATA_GOV_API_BASE_URL") or "").strip()
+    max_batch_size = int(current_app.config.get("DATA_GOV_MAX_BATCH_SIZE", 500))
+    retries = (
+        int(max_retries)
+        if max_retries is not None
+        else int(current_app.config.get("DATA_GOV_MAX_RETRIES", 4))
+    )
+    retries = max(1, retries)
+    req_timeout = (
+        int(timeout)
+        if timeout is not None
+        else int(current_app.config.get("DATA_GOV_REQUEST_TIMEOUT", 60))
+    )
+    base_delay = float(backoff_base if backoff_base is not None else 2.0)
 
     if not api_key or not base_url:
         raise DataGovApiError(
@@ -53,11 +67,13 @@ def fetch_company_master_page(
             status_code=500,
         )
 
+    safe_limit = max(1, min(int(limit), max_batch_size))
+    safe_offset = max(0, int(offset))
     params = {
         "api-key": api_key,
         "format": "json",
-        "limit": max(1, min(int(limit), 100)),
-        "offset": max(0, int(offset)),
+        "limit": safe_limit,
+        "offset": safe_offset,
     }
     headers = {
         "Accept": "application/json",
@@ -67,28 +83,40 @@ def fetch_company_master_page(
     last_error = "Failed to communicate with data.gov.in API."
     last_status = 502
 
-    for attempt in range(max_retries):
+    for attempt in range(retries):
+        t0 = time.monotonic()
         try:
             response = requests.get(
                 base_url,
                 params=params,
                 headers=headers,
-                timeout=timeout,
+                timeout=req_timeout,
             )
         except requests.exceptions.Timeout:
-            last_error = "Timed out waiting for data.gov.in API response."
+            last_error = f"Timed out waiting for data.gov.in API response (limit={safe_limit}, offset={safe_offset})."
             last_status = 504
         except requests.exceptions.RequestException as exc:
-            last_error = f"Network error calling data.gov.in API: {sanitize_secret(str(exc), api_key)}"
+            last_error = (
+                f"Network error calling data.gov.in API at offset={safe_offset}: "
+                f"{sanitize_secret(str(exc), api_key)}"
+            )
             last_status = 502
         else:
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
             if response.status_code == 429 or response.status_code >= 500:
                 retry_after = response.headers.get("Retry-After")
-                delay = float(retry_after) if retry_after and retry_after.isdigit() else float(2**attempt)
-                last_error = f"data.gov.in API temporarily returned HTTP {response.status_code}."
+                if retry_after and retry_after.isdigit():
+                    delay = float(retry_after)
+                else:
+                    delay = base_delay * (2**attempt)
+                last_error = (
+                    f"data.gov.in API temporarily returned HTTP {response.status_code} "
+                    f"(offset={safe_offset}, limit={safe_limit})."
+                )
                 last_status = response.status_code
-                if attempt < max_retries - 1:
-                    time.sleep(min(delay, 5.0))
+                if attempt < retries - 1:
+                    if delay > 0:
+                        time.sleep(min(delay, 30.0))
                     continue
                 raise DataGovApiError(last_error, status_code=last_status)
 
@@ -112,6 +140,11 @@ def fetch_company_master_page(
                     status_code=502,
                 )
 
+            rate_headers = {
+                key: response.headers[key]
+                for key in ("X-Ratelimit-Limit", "X-Ratelimit-Remaining", "X-Ratelimit-Reset")
+                if key in response.headers
+            }
             return {
                 "records": payload["records"],
                 "count": payload.get("count", len(payload["records"])),
@@ -119,9 +152,37 @@ def fetch_company_master_page(
                 "updated_date": payload.get("updated_date"),
                 "title": payload.get("title"),
                 "status": payload.get("status"),
+                "elapsed_ms": elapsed_ms,
+                "rate_limit_headers": rate_headers,
             }
 
-        if attempt < max_retries - 1:
-            time.sleep(min(float(2**attempt), 4.0))
+        if attempt < retries - 1:
+            delay = base_delay * (2**attempt)
+            if delay > 0:
+                time.sleep(min(delay, 30.0))
 
     raise DataGovApiError(last_error, status_code=last_status)
+
+
+def test_data_gov_connection() -> dict[str, Any]:
+    """Perform a single-record connectivity check against data.gov.in without exposing secrets."""
+    result = fetch_company_master_page(limit=1, offset=0, max_retries=1, timeout=20, backoff_base=0.0)
+    total_available = result.get("total")
+    default_batch = int(current_app.config.get("DATA_GOV_BATCH_SIZE", 100))
+    max_batch = int(current_app.config.get("DATA_GOV_MAX_BATCH_SIZE", 500))
+    # Empirical throughput observed during audit: ~11 records/sec over paginated JSON API (~15s/100 rows)
+    estimated_hours = round((int(total_available) / 11.0) / 3600.0, 1) if total_available else None
+    return {
+        "connected": True,
+        "api_status": result.get("status") or "ok",
+        "title": result.get("title"),
+        "total_available": total_available,
+        "updated_date": result.get("updated_date"),
+        "returned_count": len(result.get("records", [])),
+        "latency_ms": result.get("elapsed_ms"),
+        "rate_limit_headers": result.get("rate_limit_headers", {}),
+        "recommended_batch_size": default_batch,
+        "max_batch_size": max_batch,
+        "estimated_full_runtime_hours": estimated_hours,
+        "coverage_note": DATA_COVERAGE_NOTE,
+    }

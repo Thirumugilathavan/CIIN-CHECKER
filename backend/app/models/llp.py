@@ -9,7 +9,7 @@ def utcnow() -> datetime:
 class LLP(db.Model):
     __tablename__ = "llps"
 
-    id = db.Column(db.BigInteger, primary_key=True)
+    id = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"), primary_key=True)
     # Intentionally allows flexible length (VARCHAR(30)) per database design rules
     llpin = db.Column(db.String(30), unique=True, nullable=False, index=True)
     llp_name = db.Column(db.Text, nullable=True, index=True)

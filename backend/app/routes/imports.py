@@ -4,8 +4,20 @@ from flask import Blueprint, Response, current_app, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.schemas.response import build_error_response
+from app.services.company_import_job_service import (
+    ImportConflictError,
+    ImportNotFoundError,
+    ImportStateError,
+    cancel_company_import_job,
+    get_company_import_status,
+    list_import_batches,
+    pause_company_import_job,
+    resume_company_import_job,
+    retry_failed_company_batches,
+    start_company_import_job,
+)
 from app.services.company_import_service import import_companies_from_api, import_companies_from_rows
-from app.services.data_gov_client import DataGovApiError
+from app.services.data_gov_client import DataGovApiError, test_data_gov_connection
 from app.services.file_parser import (
     DEFAULT_MAX_UPLOAD_ROWS,
     FileParseError,
@@ -79,6 +91,31 @@ def get_import_detail(import_id: int):
         return jsonify(payload), code
 
     return jsonify({"success": True, "import_record": record}), 200
+
+
+@imports_bp.get("/imports/<int:import_id>/batches")
+def get_import_batches(import_id: int):
+    """Return paginated batch-level execution statistics for an import run."""
+    page = request.args.get("page", default=1, type=int) or 1
+    per_page = request.args.get("per_page", default=25, type=int) or 25
+    try:
+        result = list_import_batches(import_id, page=page, per_page=per_page)
+    except SQLAlchemyError:
+        current_app.logger.exception("Database query failed while fetching import batches")
+        payload, code = build_error_response(
+            "DATABASE_UNAVAILABLE",
+            "Unable to load batch statistics.",
+            503,
+        )
+        return jsonify(payload), code
+    if result is None:
+        payload, code = build_error_response(
+            "IMPORT_NOT_FOUND",
+            f"No dataset import record found with ID {import_id}.",
+            404,
+        )
+        return jsonify(payload), code
+    return jsonify({"success": True, **result}), 200
 
 
 @imports_bp.get("/imports/<int:import_id>/errors/export")
@@ -162,10 +199,225 @@ def preview_dataset_file():
     return jsonify({"success": True, **preview}), 200
 
 
+@imports_bp.get("/import/company-master/test")
+@require_admin_access
+def verify_company_master_api_connection():
+    """Verify configured data.gov.in API key and return total/updated metadata without leaking secrets."""
+    try:
+        info = test_data_gov_connection()
+    except DataGovApiError as exc:
+        status = exc.status_code if exc.status_code and 400 <= exc.status_code < 600 else 502
+        payload, _ = build_error_response("DATA_GOV_API_ERROR", str(exc), status)
+        return jsonify(payload), status
+    return jsonify({"success": True, **info}), 200
+
+
+@imports_bp.get("/import/company-master/status")
+def company_master_import_status():
+    """Return latest background company master import job state, progress, and recent batches."""
+    import_id = request.args.get("import_id", default=None, type=int)
+    try:
+        status_payload = get_company_import_status(import_id=import_id)
+    except SQLAlchemyError:
+        current_app.logger.exception("Database query failed while fetching company import status")
+        payload, code = build_error_response(
+            "DATABASE_UNAVAILABLE",
+            "Unable to load company master import status.",
+            503,
+        )
+        return jsonify(payload), code
+    return jsonify({"success": True, **status_payload}), 200
+
+
+@imports_bp.post("/import/company-master/start")
+@require_admin_access
+def start_company_master_background_import():
+    """Launch a durable resumable paginated background import from data.gov.in."""
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        payload, code = build_error_response("INVALID_PAYLOAD", "JSON body must be an object.", 400)
+        return jsonify(payload), code
+
+    max_batch = int(current_app.config.get("DATA_GOV_MAX_BATCH_SIZE", 500))
+    try:
+        raw_batch = body.get("batch_size")
+        batch_size = int(raw_batch) if raw_batch not in (None, "") else None
+        raw_limit = body.get("limit")
+        target_limit = int(raw_limit) if raw_limit not in (None, "") else None
+        offset = int(body.get("offset", 0) or 0)
+        resume_from_last = bool(body.get("resume_from_last", False))
+    except (TypeError, ValueError):
+        payload, code = build_error_response(
+            "INVALID_IMPORT_PARAMETERS",
+            "batch_size, limit, and offset must be valid integers.",
+            400,
+        )
+        return jsonify(payload), code
+
+    if batch_size is not None and (batch_size < 1 or batch_size > max_batch):
+        payload, code = build_error_response(
+            "INVALID_BATCH_SIZE",
+            f"batch_size must be between 1 and {max_batch} based on data.gov.in latency limits.",
+            400,
+        )
+        return jsonify(payload), code
+    if target_limit is not None and target_limit < 1:
+        payload, code = build_error_response(
+            "IMPORT_LIMIT_OUT_OF_RANGE",
+            "limit must be at least 1 when specified (omit for full dataset).",
+            400,
+        )
+        return jsonify(payload), code
+    if offset < 0:
+        payload, code = build_error_response("INVALID_OFFSET", "offset must be 0 or greater.", 400)
+        return jsonify(payload), code
+
+    try:
+        app_obj = current_app._get_current_object()
+        job = start_company_import_job(
+            app_obj,
+            batch_size=batch_size,
+            target_limit=target_limit,
+            offset=offset,
+            resume_from_last=resume_from_last,
+        )
+    except ImportConflictError as exc:
+        payload, code = build_error_response("IMPORT_ALREADY_RUNNING", str(exc), 409)
+        if exc.active_job:
+            payload["job"] = exc.active_job
+        return jsonify(payload), code
+    except SQLAlchemyError:
+        current_app.logger.exception("Database error starting background company import")
+        payload, code = build_error_response(
+            "DATABASE_UNAVAILABLE",
+            "Database error occurred while starting company master import.",
+            503,
+        )
+        return jsonify(payload), code
+
+    return jsonify({"success": True, "job": job}), 202
+
+
+@imports_bp.post("/import/company-master/pause")
+@require_admin_access
+def pause_company_master_background_import():
+    """Pause the active company master background import after the current batch commits."""
+    body = request.get_json(silent=True) or {}
+    import_id = body.get("import_id") if isinstance(body, dict) else None
+    try:
+        job = pause_company_import_job(import_id=int(import_id) if import_id else None)
+    except ImportNotFoundError as exc:
+        payload, code = build_error_response("IMPORT_NOT_FOUND", str(exc), 404)
+        return jsonify(payload), code
+    except ImportStateError as exc:
+        payload, code = build_error_response("INVALID_JOB_STATE", str(exc), 400)
+        return jsonify(payload), code
+    except SQLAlchemyError:
+        payload, code = build_error_response("DATABASE_UNAVAILABLE", "Unable to pause import job.", 503)
+        return jsonify(payload), code
+    return jsonify({"success": True, "job": job}), 200
+
+
+@imports_bp.post("/import/company-master/resume")
+@require_admin_access
+def resume_company_master_background_import():
+    """Resume a paused, interrupted, cancelled, or partially completed company import from saved offset."""
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        body = {}
+    max_batch = int(current_app.config.get("DATA_GOV_MAX_BATCH_SIZE", 500))
+    try:
+        import_id = int(body["import_id"]) if body.get("import_id") not in (None, "") else None
+        batch_size = int(body["batch_size"]) if body.get("batch_size") not in (None, "") else None
+        target_limit = int(body["limit"]) if body.get("limit") not in (None, "") else None
+    except (TypeError, ValueError):
+        payload, code = build_error_response("INVALID_IMPORT_PARAMETERS", "Parameters must be integers.", 400)
+        return jsonify(payload), code
+
+    if batch_size is not None and (batch_size < 1 or batch_size > max_batch):
+        payload, code = build_error_response(
+            "INVALID_BATCH_SIZE",
+            f"batch_size must be between 1 and {max_batch}.",
+            400,
+        )
+        return jsonify(payload), code
+
+    try:
+        app_obj = current_app._get_current_object()
+        job = resume_company_import_job(
+            app_obj,
+            import_id=import_id,
+            batch_size=batch_size,
+            target_limit=target_limit,
+        )
+    except ImportConflictError as exc:
+        payload, code = build_error_response("IMPORT_ALREADY_RUNNING", str(exc), 409)
+        if exc.active_job:
+            payload["job"] = exc.active_job
+        return jsonify(payload), code
+    except ImportNotFoundError as exc:
+        payload, code = build_error_response("IMPORT_NOT_FOUND", str(exc), 404)
+        return jsonify(payload), code
+    except ImportStateError as exc:
+        payload, code = build_error_response("INVALID_JOB_STATE", str(exc), 400)
+        return jsonify(payload), code
+    except SQLAlchemyError:
+        payload, code = build_error_response("DATABASE_UNAVAILABLE", "Unable to resume import job.", 503)
+        return jsonify(payload), code
+
+    return jsonify({"success": True, "job": job}), 202
+
+
+@imports_bp.post("/import/company-master/cancel")
+@require_admin_access
+def cancel_company_master_background_import():
+    """Safely cancel a running or paused company import without losing committed batches."""
+    body = request.get_json(silent=True) or {}
+    import_id = body.get("import_id") if isinstance(body, dict) else None
+    try:
+        job = cancel_company_import_job(import_id=int(import_id) if import_id else None)
+    except ImportNotFoundError as exc:
+        payload, code = build_error_response("IMPORT_NOT_FOUND", str(exc), 404)
+        return jsonify(payload), code
+    except SQLAlchemyError:
+        payload, code = build_error_response("DATABASE_UNAVAILABLE", "Unable to cancel import job.", 503)
+        return jsonify(payload), code
+    return jsonify({"success": True, "job": job}), 200
+
+
+@imports_bp.post("/import/company-master/retry-failed")
+@require_admin_access
+def retry_company_master_failed_batches():
+    """Retry any failed offset batches recorded on a background company import job."""
+    body = request.get_json(silent=True) or {}
+    import_id = body.get("import_id") if isinstance(body, dict) else None
+    try:
+        app_obj = current_app._get_current_object()
+        job = retry_failed_company_batches(
+            app_obj,
+            import_id=int(import_id) if import_id else None,
+        )
+    except ImportConflictError as exc:
+        payload, code = build_error_response("IMPORT_ALREADY_RUNNING", str(exc), 409)
+        if exc.active_job:
+            payload["job"] = exc.active_job
+        return jsonify(payload), code
+    except ImportNotFoundError as exc:
+        payload, code = build_error_response("IMPORT_NOT_FOUND", str(exc), 404)
+        return jsonify(payload), code
+    except ImportStateError as exc:
+        payload, code = build_error_response("INVALID_JOB_STATE", str(exc), 400)
+        return jsonify(payload), code
+    except SQLAlchemyError:
+        payload, code = build_error_response("DATABASE_UNAVAILABLE", "Unable to retry failed batches.", 503)
+        return jsonify(payload), code
+    return jsonify({"success": True, "job": job}), 202
+
+
 @imports_bp.post("/import/company-master")
 @require_admin_access
 def trigger_company_master_import():
-    """Controlled paginated import from data.gov.in Company Master Data API (max 100/request)."""
+    """Controlled synchronous paginated import from data.gov.in Company Master Data API (max 100/request)."""
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         payload, code = build_error_response("INVALID_PAYLOAD", "JSON body must be an object.", 400)

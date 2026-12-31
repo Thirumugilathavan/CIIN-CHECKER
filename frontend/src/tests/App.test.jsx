@@ -18,6 +18,14 @@ vi.mock('../services/api', () => ({
   getImportHistory: vi.fn(),
   getDataSources: vi.fn(),
   importCompanyMaster: vi.fn(),
+  testCompanyMasterApi: vi.fn(),
+  getCompanyImportStatus: vi.fn(),
+  startCompanyMasterImport: vi.fn(),
+  pauseCompanyMasterImport: vi.fn(),
+  resumeCompanyMasterImport: vi.fn(),
+  cancelCompanyMasterImport: vi.fn(),
+  retryCompanyMasterFailedBatches: vi.fn(),
+  getImportBatches: vi.fn(),
   previewDatasetFile: vi.fn(),
   uploadCompanyDataset: vi.fn(),
   uploadLlpDataset: vi.fn(),
@@ -107,6 +115,71 @@ describe('CIN & LLPIN Checker App integration', () => {
         failed_records: 0,
         rejected_count: 0,
       },
+    });
+    api.testCompanyMasterApi.mockResolvedValue({
+      success: true,
+      connected: true,
+      api_status: 'ok',
+      total_available: 3738721,
+      updated_date: '2026-10-13T09:47:32Z',
+      returned_count: 1,
+      latency_ms: 420,
+      recommended_batch_size: 100,
+      max_batch_size: 500,
+      estimated_full_runtime_hours: 94.4,
+    });
+    api.getCompanyImportStatus.mockResolvedValue({
+      success: true,
+      worker_alive: false,
+      can_resume: true,
+      total_companies_in_db: 110,
+      job: {
+        id: 25,
+        dataset_name: 'RoC Company Master Data (data.gov.in Bulk Sync)',
+        job_mode: 'BACKGROUND_API',
+        status: 'INTERRUPTED',
+        start_offset: 0,
+        current_offset: 100,
+        target_limit: 200,
+        batch_size: 100,
+        api_total_records: 3738721,
+        api_updated_date: '2026-10-13T09:47:32Z',
+        pages_processed: 1,
+        progress_percent: 50.0,
+        total_records: 100,
+        inserted_records: 95,
+        updated_records: 5,
+        skipped_records: 0,
+        failed_records: 0,
+        failed_batches_count: 0,
+        rejected_count: 0,
+        last_error: 'Temporary API timeout; safely resume from offset 100.',
+        started_at: '2026-12-31T07:00:00+00:00',
+        last_successful_batch_at: '2026-12-31T07:00:15+00:00',
+      },
+      recent_batches: [
+        {
+          id: 90,
+          batch_number: 1,
+          offset: 0,
+          batch_limit: 100,
+          records_fetched: 100,
+          inserted_records: 95,
+          updated_records: 5,
+          skipped_records: 0,
+          failed_records: 0,
+          status: 'COMPLETED',
+          duration_ms: 14500,
+        },
+      ],
+    });
+    api.resumeCompanyMasterImport.mockResolvedValue({
+      success: true,
+      job: { id: 25, status: 'QUEUED', current_offset: 100 },
+    });
+    api.cancelCompanyMasterImport.mockResolvedValue({
+      success: true,
+      job: { id: 25, status: 'CANCELLED', current_offset: 100 },
     });
     api.getCompanies.mockResolvedValue({
       success: true,
@@ -300,6 +373,37 @@ describe('CIN & LLPIN Checker App integration', () => {
       expect(api.previewDatasetFile).toHaveBeenCalled();
     });
     expect(await screen.findByText(/File Preview & Column Mapping/i)).toBeInTheDocument();
+  }, 15000);
+
+  it('supports Company API connection test, progress display, resume, and confirmed cancel', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    window.history.pushState({}, '', '/datasets');
+    render(<App />);
+
+    expect(
+      await screen.findByText(/Official data\.gov\.in Company Master Sync/i),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('50.00%')).toBeInTheDocument();
+    expect(await screen.findByText(/Recent Batch Telemetry/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Test API Connection/i }));
+    expect(await screen.findByText(/37,38,721 total records reported/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Resume \(Offset 100\)/i }));
+    await waitFor(() => {
+      expect(api.resumeCompanyMasterImport).toHaveBeenCalledWith(
+        expect.objectContaining({ import_id: 25 }),
+        '',
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    expect(confirmSpy).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(api.cancelCompanyMasterImport).toHaveBeenCalledWith(25, '');
+    });
+    confirmSpy.mockRestore();
   }, 15000);
 
   it('renders NotFound page for unknown routes', async () => {
