@@ -33,6 +33,12 @@ frontend/.env.*
 !frontend/.env.example
 *.pem
 *.key
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.sql.gz
 
 # OS / Editor
 .DS_Store

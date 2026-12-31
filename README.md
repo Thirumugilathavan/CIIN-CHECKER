@@ -1,33 +1,91 @@
 # CIN & LLPIN Checker
 
-A full-stack corporate identifier validation, structural decoding, PostgreSQL master-data lookup, and dataset-import platform for Indian **Corporate Identification Numbers (CIN)** and **Limited Liability Partnership Identification Numbers (LLPIN)**.
-
-Built with a clean three-layer architecture:
+A full-stack verification platform for Indian **Corporate Identification Numbers (CIN)** and **Limited Liability Partnership Identification Numbers (LLPIN)**. The application validates syntax cleanly against Ministry of Corporate Affairs (MCA) identifier rules, decodes CIN attributes, queries official `data.gov.in` RoC Company Master Data live for companies, retrieves local MCA LLP records from PostgreSQL, and presents clear, transparent verification outcomes for both single lookups and mixed multi-identifier batches.
 
 ```text
-React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ PostgreSQL 19 (cin_checker)
+React SPA (Vite + React Router) ──▶ Flask REST API (CORS + Rate Throttling) ──┬──▶ data.gov.in Live API (CIN)
+                                                                              └──▶ PostgreSQL (LLPs + Offline Fallback)
 ```
 
 ---
 
-## Key Features
+## Table of Contents
 
-- **21-Character CIN Validation & Decoding:**
-  - Validates exact length, `L`/`U` listing indicator, 5-digit NIC industry code, 40 recognized MCA state/ROC jurisdiction codes (including preserved legacy codes `OR`, `UR`, `DD`, `TG`), incorporation year (`1850`–present), 3-letter company category (`PLC`, `PTC`, `OPC`, `GOI`, `SGC`, `FTC`, `NPL`, `GAP`, `GAT`, `ULL`, `ULT`, `FLC`), and 6-digit registration sequence.
-  - Treats structurally valid but unmapped 3-letter company category codes as **valid format with warning**, rather than rejecting them.
-- **Dedicated LLPIN Validator:**
-  - Validates MCA domestic LLPINs (`AAA-1234` — 3 alphabetic letters + optional hyphen + 4 numeric digits) independently of CIN rules.
-  - Normalizes case, whitespace, and missing/variant separators into canonical `AAA-1234`.
-  - Clearly distinguishes non-encoded attributes (listing status, state, incorporation year, company type).
-- **Official `data.gov.in` Live CIN Lookup Architecture (Bulk Sync Disabled):**
-  - Instead of bulk downloading millions of CIN rows into PostgreSQL, every CIN search validates the format locally first and queries `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` live via exact `filters[CIN]` lookup (`User-Agent: CIN-LLPIN-Checker/1.0`) without auto-saving responses to PostgreSQL.
-  - Existing preserved local company snapshot records (`100` rows) are kept read-only for emergency offline fallback if the external API is unreachable, while automatic/scheduled bulk CIN downloads are disabled (`COMPANY_BULK_IMPORT_ENABLED=false`).
-- **LLP Master Data File-Import Workflow:**
-  - Investigation of `https://mcacdm.nic.in/company-master-details` confirmed that MCA CDM LLP Master Details exports are CAPTCHA-gated with no unauthenticated public REST API. The platform provides a multipart `.csv` / `.xlsx` upload & non-destructive upsert pipeline (`POST /api/v1/import/llps/upload` + `POST /api/v1/import/preview`) supporting files up to 25 MB / 100,000 rows (configurable via env), automatic & manual column mapping, duplicate detection, downloadable rejected-record reports (`GET /api/v1/imports/<id>/errors/export`), and full 9-column MCA mapping (including `district` and nullable `llp_name`).
-- **Public Verification Platform (Single Universal Verification Workspace):**
-  - **Universal Verify Workspace (`/`)**: Combines company (CIN), LLP (LLPIN), and batch checks into one clean input (`"Verify your company or LLP"`). Automatically detects single CINs, single LLPINs, or mixed multi-identifier lists separated by newlines, commas, or semicolons (up to `250` identifiers), performs instant client-side format validation before API calls, deduplicates lookups while preserving all submitted rows, clearly distinguishes **Verification Status** (`Record found`, `Name unavailable`, `No match`, `Invalid input`, `Lookup failed`) from actual **Registration Status** (e.g., handling records with missing source names such as `AAY-4691` cleanly as `"LLP name not available in source dataset"`), and exports formula-safe CSVs.
-  - **Format Guide (`/guide`)**: Clear reference for 21-character CIN positions, `AAA-1234` LLPIN format, and verification scope disclaimers.
-  - **Backend Administrative Infrastructure Preserved**: Dataset import pipelines, PostgreSQL models/migrations, statistics endpoints, and rejected-record exports remain intact in Flask (`backend/app/routes/`) without exposing internal controls on the public frontend.
+1. [Problem Statement & Objectives](#problem-statement--objectives)
+2. [Repository Structure](#repository-structure)
+3. [Main Features](#main-features)
+4. [Technology Stack](#technology-stack)
+5. [Verification Workflows & Architecture](#verification-workflows--architecture)
+6. [API Integration & Endpoints](#api-integration--endpoints)
+7. [Database Architecture](#database-architecture)
+8. [Installation & Local Setup](#installation--local-setup)
+9. [Environment Configuration](#environment-configuration)
+10. [Running Locally, Testing & Build](#running-locally-testing--build)
+11. [Deployment Guide](#deployment-guide)
+12. [Data Coverage & Important Limitations](#data-coverage--important-limitations)
+13. [Submission Deliverables](#submission-deliverables)
+
+---
+
+## Problem Statement & Objectives
+
+Chartered Accountants, Company Secretaries, legal counsel, compliance analysts, and business owners frequently verify company and LLP identifiers obtained from invoices, contracts, KYC forms, and spreadsheets. Common pain points include manual mode switching between CIN, LLPIN, and batch tools, cryptic regex rejections for unfamiliar company codes, slow repeated lookups for duplicate entries, and ambiguous statuses when source registry fields (such as an LLP name) are missing or records are absent.
+
+**Objectives:**
+- Provide a **single universal input interface** that automatically recognizes single CINs, single LLPINs, or mixed multi-identifier batches without requiring users to toggle tabs manually.
+- Enforce accurate, position-aware local format validation prior to making external API requests, without rejecting structurally valid CINs that use unmapped 3-letter company category codes.
+- Pair live official `data.gov.in` company retrieval (without bulk-storing millions of rows) with local PostgreSQL LLP lookup (`25,259` MCA records).
+- Separate **Verification Status** (`Record found`, `Name unavailable`, `No match`, `Invalid input`, `Lookup failed`) cleanly from entity **Registration Status** (`Active`, `Strike Off`, etc.) and handle missing source names transparently.
+
+---
+
+## Repository Structure
+
+```text
+CIIN-CHECKER/
+├── frontend/                     # React 19 + Vite public verification web app
+│   ├── public/
+│   └── src/
+│       ├── components/           # Navbar, EntityDetailsPanel, BulkResultsPanel, ErrorMessage, LoadingSpinner
+│       ├── hooks/                # useVerification (unified detection, chunking, AbortController)
+│       ├── pages/                # VerifyPage (/), GuidePage (/guide), NotFound (404)
+│       ├── services/             # Axios API client & safe public error normalization
+│       ├── styles/               # global.css, dashboard.css, components.css, responsive.css
+│       ├── tests/                # Vitest + React Testing Library test suites
+│       └── utils/                # validators.js, verificationStatus.js, exportCSV.js, formatters.js
+├── backend/                      # Flask 3 REST API, validators, data.gov.in client, PostgreSQL ORM
+│   ├── app/
+│   │   ├── models/               # SQLAlchemy models (Company, LLP, DataSource, DatasetImport, Batch)
+│   │   ├── routes/               # health, companies, llps, validation, stats, imports (admin)
+│   │   ├── schemas/              # Unified JSON response & verification_status builders
+│   │   ├── services/             # cin_validator, llpin_validator, data_gov_client, lookup & import services
+│   │   └── utils/                # state_codes (40 codes incl. legacy), company_types, admin auth guard
+│   ├── migrations/               # Flask-Migrate / Alembic schema migrations
+│   └── tests/                    # Pytest unit, API, and PostgreSQL integration suites
+├── database/                     # Reference SQL schema (schema.sql) and unseeded template (sample_data.sql)
+├── docs/                         # API, database, setup, and MCA format research documentation
+├── ai-chats/                     # Reserved for original unedited AI conversation Markdown exports
+│   └── README.md
+├── SUBMISSION_CHECKLIST.md       # Final evaluation deliverables checklist
+├── .gitignore                    # Excludes .env files, venv, node_modules, dist, logs, and local DB artifacts
+└── README.md                     # Project overview and setup guide
+```
+
+---
+
+## Main Features
+
+- **Single Universal Input Card:** `"Verify your company or LLP"` accepts a single CIN, a single LLPIN, or mixed batches separated by newlines, commas, semicolons, tabs, or reliable spacing. Real-time detection displays live counts such as `"1 CIN detected"`, `"1 LLPIN detected"`, or `"5 identifiers detected: 3 CINs and 2 LLPINs"`.
+- **Pre-Request Validation & Smart Error Messaging:**
+  - Empty submit shows `"Please enter a CIN or LLPIN to continue."` and focuses the input without calling the backend.
+  - Malformed CINs/LLPINs are flagged locally before API requests with field-level reasons and examples.
+  - Oversized pastes (> `250` identifiers in the frontend UI) warn clearly without truncating user text or firing partial API requests.
+- **Mixed Bulk Processing & Deduplication:** Deduplicates identical normalized valid identifiers prior to API/DB queries, preserves every user-submitted row in original order with duplicate counters, and verifies via chunked progress with cancellation (**Stop**).
+- **Transparent Status & Missing-Name Handling:**
+  - Distinguishes `Record found`, `Name unavailable` (shown alongside `Record found` and actual stored registration status, e.g., `AAY-4691` renders `"LLP name not available in source dataset"` + `"Active"`), `No match`, `Invalid input`, and `Lookup failed`.
+  - Records that do not match (`No match`) never show fake registration statuses or `"View Details"` buttons.
+- **Responsive Design & Safe Exports:** 6-column desktop/laptop table transitions into stacked mobile cards under `768px` (`360px`–`1440px` friendly); supports status filter pills (`All`, `Verified / Record found`, `No Match`, `Invalid`, `Failed`), text search, expandable entity details, and formula-safe RFC 4180 CSV export.
+- **Clean Public Surface:** Administrative import endpoints remain intact in the backend behind `require_admin_access`, while internal dataset-import dashboards, database diagnostics, and batch logs are completely omitted from the public React frontend.
 
 ---
 
@@ -35,45 +93,119 @@ React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ Post
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 19 (ES6+ JavaScript), Vite 6, React Router DOM, Axios, Lucide React, CSS3 |
-| **Backend** | Python 3, Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), Flask-CORS, SQLAlchemy 2, psycopg 3, python-dotenv, requests, openpyxl, Gunicorn |
+| **Frontend** | React 19, Vite 6, React Router DOM 7, Axios, Lucide React, CSS3 |
+| **Backend** | Python 3, Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), Flask-CORS, SQLAlchemy 2, psycopg 3 (`psycopg[binary]`), python-dotenv, requests, openpyxl, Gunicorn |
 | **Database** | PostgreSQL (`cin_checker`) |
-| **Testing** | Pytest (backend + PostgreSQL integration), Vitest + React Testing Library (frontend) |
+| **Testing & Quality** | Pytest (backend + PostgreSQL integration), Vitest 3 + React Testing Library + jsdom (frontend), ESLint 9 |
 
 ---
 
-## Quick Start (Windows / Local Development)
+## Verification Workflows & Architecture
 
-See [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) for complete step-by-step instructions.
+### 1. CIN Verification Workflow (Live `data.gov.in` API)
+1. **Local Parse & Decode:** Normalizes case/whitespace and validates 21-character CIN positions: `[L/U]` listing indicator, 5-digit NIC code, 2-letter MCA state/ROC code (40 recognized including legacy `OR`, `UR`, `DD`, `TG`), incorporation year (`1850`–present), 3-letter company category (`PTC`, `PLC`, `OPC`, `GOI`, `SGC`, `FTC`, `NPL`, etc., accepting unmapped 3-letter codes with a warning), and 6-digit registration sequence.
+2. **Live Lookup:** Queries `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` using exact uppercase `filters[CIN]=<CIN>` and explicit header `User-Agent: CIN-LLPIN-Checker/1.0`, with exponential backoff retries (`DATA_GOV_LIVE_LOOKUP_RETRIES`) and request rate throttling (`DATA_GOV_MIN_INTERVAL_SECONDS`).
+3. **No Auto-Persistence Policy:** Live API responses are returned to the client without being cached/saved into PostgreSQL; bulk CIN downloads are disabled (`COMPANY_BULK_IMPORT_ENABLED=false`). Preserved local `companies` snapshot rows (`100` rows) act strictly as read-only offline fallback during API outages (`is_fallback: true`).
 
+### 2. LLPIN Verification Workflow (PostgreSQL `llps`)
+1. **Local Validation:** Validates domestic MCA LLPIN syntax (`3` letters + optional hyphen/space separator + `4` digits) independently of CIN rules and normalizes to canonical `AAA-1234`. Clearly notes that state, incorporation year, and listing status are **not** encoded in an LLPIN string.
+2. **PostgreSQL Lookup:** Queries indexed `llps.llpin` across canonical and compact forms, surfacing nullable `llp_name` gracefully as `"LLP name not available in source dataset"` when missing in the source MCA dataset while displaying actual stored registration fields (`llp_status`, `incorporation_date`, `roc_code`, `registered_state`, `district`, `industrial_activity`, `registered_office_address`).
+
+### 3. Universal & Mixed Bulk Workflow (`/api/v1/validate`)
+1. Frontend parses tokens cleanly across newlines, commas, semicolons, tabs, and reliable spaces without splitting spaced LLPINs (`AAA 1234`).
+2. Unique valid LLPINs (chunks of 50) and unique valid CINs (chunks of 5) are dispatched sequentially to `POST /api/v1/validate` (backend supports up to 500 identifiers per payload and runs concurrent live CIN lookups via `ThreadPoolExecutor(max_workers=4)` up to `BULK_VALIDATE_LIVE_CIN_LIMIT=25`, synchronized by `_throttle_lock`).
+
+---
+
+## API Integration & Endpoints
+
+See [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md) for complete payloads.
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/health` | Application status, PostgreSQL ping, and non-secret readiness flags |
+| `GET` | `/api/v1/companies/<cin>` | Live CIN format check + `data.gov.in` lookup (with local snapshot fallback on outage) |
+| `GET` | `/api/v1/llps/<llpin>` | LLPIN normalization + PostgreSQL `llps` lookup |
+| `POST` | `/api/v1/validate` | Mixed CIN/LLPIN structural validation and concurrent/batched lookup (max `500`/request) |
+| `GET`/`POST` | `/api/v1/stats`, `/api/v1/imports*`, `/api/v1/import/*` | Preserved administrative endpoints (protected by `require_admin_access`, not exposed in public UI) |
+
+CORS is restricted to `/api/*` using origins configured in `FRONTEND_URL` (supporting comma-separated deployment origins).
+
+---
+
+## Database Architecture
+
+PostgreSQL database `cin_checker` managed with Flask-Migrate / Alembic (`0001_initial_schema` → `02c2d031952e`), documented further in [`docs/DATABASE_DOCUMENTATION.md`](docs/DATABASE_DOCUMENTATION.md) and [`database/schema.sql`](database/schema.sql):
+
+- **`companies`**: Stores 21-char unique `cin` and 16 official `data.gov.in` fields (kept read-only for offline fallback when live API is unavailable).
+- **`llps`**: Stores unique `llpin` (`VARCHAR(30)`), nullable `llp_name`, `llp_status`, `incorporation_date`, `registered_state`, `district`, `roc_code`, `registered_office_address`, `obligation_of_contribution`, partner counts, `industrial_activity`, and source provenance.
+- **`data_sources`**, **`dataset_imports`**, **`dataset_import_batches`**: Track dataset provenance, manual MCA LLP CSV/XLSX imports, rejected rows, and batch execution checkpoints.
+
+---
+
+## Installation & Local Setup
+
+Full Windows setup instructions are in [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md).
+
+### Prerequisites
+- Python 3.10+
+- Node.js 20+ & npm
+- PostgreSQL 14+ (create an empty database named `cin_checker`)
+
+### 1. Backend Setup
 ```powershell
-# 1. Backend
 cd backend
 python -m venv venv
 .\venv\Scripts\activate
 pip install -r requirements.txt
-Copy-Item .env.example .env   # Configure SECRET_KEY, DATABASE_URL, DATA_GOV_API_KEY, ADMIN_IMPORT_TOKEN
+Copy-Item .env.example .env
+```
+Update `backend/.env` with your local `DATABASE_URL` (URL-encode special password characters such as `@` as `%40`), `SECRET_KEY`, and `DATA_GOV_API_KEY`. Then apply migrations:
+```powershell
 $env:FLASK_APP = "run.py"
 flask db upgrade
 python run.py
+```
 
-# 2. Frontend (second terminal)
+### 2. Frontend Setup
+```powershell
 cd frontend
 npm install
-Copy-Item .env.example .env   # VITE_API_URL=http://localhost:5000/api/v1
+Copy-Item .env.example .env
 npm run dev
 ```
+Open http://localhost:5173 in your browser.
 
 ---
 
-## Running Tests & Production Build
+## Environment Configuration
+
+### Backend (`backend/.env.example`)
+- `SECRET_KEY`: Flask application secret key
+- `DATABASE_URL`: PostgreSQL URI (`postgresql+psycopg://username:password@localhost:5432/cin_checker`)
+- `FRONTEND_URL`: Comma-separated allowed CORS origins (e.g., `http://localhost:5173` or deployed frontend URL)
+- `FLASK_ENV`: `development` or `production`
+- `DATA_GOV_API_KEY` / `DATA_GOV_API_BASE_URL`: Official `data.gov.in` credentials & resource endpoint (`4dbe5667-7b6b-41d7-82af-211562424d9a`)
+- `COMPANY_BULK_IMPORT_ENABLED`: Keep `false` to prevent accidental bulk CIN ingestion
+- `DATA_GOV_LIVE_LOOKUP_TIMEOUT`, `DATA_GOV_LIVE_LOOKUP_RETRIES`, `DATA_GOV_MIN_INTERVAL_SECONDS`, `BULK_VALIDATE_LIVE_CIN_LIMIT` (`25`): Controls upstream timeouts, retries, throttling, and per-batch concurrency limits
+- `ADMIN_IMPORT_TOKEN`: Secret token required by administrative import endpoints in production
+- `MAX_UPLOAD_FILE_BYTES`, `MAX_CONTENT_LENGTH`, `MAX_UPLOAD_ROWS`: Administrative CSV/XLSX upload limits
+
+### Frontend (`frontend/.env.example`)
+- `VITE_API_URL`: Backend REST API base URL (default `http://localhost:5000/api/v1`)
+
+> Never commit `backend/.env`, `frontend/.env`, database dumps, or API keys.
+
+---
+
+## Running Locally, Testing & Build
 
 ```powershell
-# Backend tests (unit, mocked API routes, live PostgreSQL reads, rollback-isolated write tests)
+# Backend test suite (Pytest + PostgreSQL integration)
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend tests, ESLint, and Vite production build
+# Frontend test suite, ESLint, and production build
 cd frontend
 npm test
 npm run lint
@@ -82,18 +214,33 @@ npm run build
 
 ---
 
-## Deployment Notes
+## Deployment Guide
 
-- **Backend (Gunicorn WSGI):** `gunicorn -w 4 -b 0.0.0.0:5000 run:app` with `FLASK_ENV=production`, strong `SECRET_KEY`, strict `FRONTEND_URL`, and a strong `ADMIN_IMPORT_TOKEN` (production rejects unauthenticated import requests).
-- **Frontend:** Build static assets via `npm run build` (`frontend/dist/`) and configure SPA fallback to `index.html`.
-- **Database:** Keep `DATABASE_URL` password percent-encoded (`urllib.parse.quote(..., safe="")`) if it contains special characters such as `@`.
+1. **Backend (Flask + Gunicorn):**
+   - Deploy `backend/` on a Python WSGI host (e.g., Render, Railway, Cloud Run, EC2/VM) with PostgreSQL (`cin_checker`).
+   - Run migrations: `flask db upgrade`.
+   - Start WSGI server: `gunicorn -w 4 -b 0.0.0.0:5000 run:app`.
+   - Configure production env vars: `FLASK_ENV=production`, strong `SECRET_KEY`, `DATABASE_URL`, `DATA_GOV_API_KEY`, `ADMIN_IMPORT_TOKEN`, `COMPANY_BULK_IMPORT_ENABLED=false`, and `FRONTEND_URL=https://<your-deployed-frontend-domain>`.
+2. **Frontend (Static Vite SPA):**
+   - Set `VITE_API_URL=https://<your-deployed-backend-domain>/api/v1`.
+   - Build static bundle: `npm run build` (`frontend/dist/`).
+   - Host `frontend/dist/` on Vercel/Netlify/Cloudflare Pages with SPA rewrite fallback to `index.html`.
 
 ---
 
-## Dataset Coverage & Limitations
+## Data Coverage & Important Limitations
 
-- **Dataset Coverage & Limitations:**
-  - **Hybrid Data Model (`CIN` = Live API, `LLPIN` = Local PostgreSQL):** Corporate (`CIN`) lookups call the `data.gov.in` RoC API live on demand without local persistence (local company records are read-only fallback only); `LLPIN` lookups query the `25,259` imported Tamil Nadu LLP records in PostgreSQL.
-  - **Company Dataset Freshness:** The `data.gov.in` RoC Company Master Data portal notes baseline coverage through **3 November 2023** alongside updated API snapshot metadata (`updated_date` returned per response). It is **not** a guaranteed live MCA register, and a missing match does not prove a company does not exist.
-  - **LLP Master Data:** Official MCA CDM LLP downloads require manual CAPTCHA verification; administrative CSV/XLSX uploads are supported on the backend via `/api/v1/import/llps/upload`.
-  - **Verification Boundary:** Structural validation confirms syntax only; API/database misses clearly distinguish unavailability from non-existence.
+- **Open-Data Freshness:** Company (`CIN`) verification queries `api.data.gov.in` RoC Company Master Data, whose portal notes historical baseline coverage through **3 November 2023** alongside dataset metadata snapshots. It is not a guaranteed live MCA V3 register.
+- **Format Validity vs. Legal Registration:** A valid CIN or LLPIN structure confirms syntax compliance only. Returning **`No match`** means no record appeared in the queried API/dataset snapshot—it does **not** prove an entity is unregistered or inactive on official MCA portals.
+- **Missing Source Names:** Some official source records contain `null` or empty entity names (e.g., `AAY-4691` in the imported Tamil Nadu MCA LLP dataset). Such rows are surfaced truthfully as **`Record found`** with `"LLP name not available in source dataset"` and their actual stored registration attributes.
+
+---
+
+## Submission Deliverables
+
+Track final submission readiness in [`SUBMISSION_CHECKLIST.md`](SUBMISSION_CHECKLIST.md):
+
+1. **Live Application URL:** `[INSERT VERIFIED PUBLIC DEPLOYMENT URL HERE]`
+2. **Public GitHub Repository:** https://github.com/Thirumugilathavan/CIIN-CHECKER
+3. **Complete AI Chats:** Raw Markdown conversation exports to be uploaded manually by the author into [`ai-chats/`](ai-chats/README.md)
+4. **Project Demonstration Video:** `[INSERT PROJECT DEMONSTRATION VIDEO LINK HERE]`
