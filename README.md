@@ -43,6 +43,8 @@ Chartered Accountants, Company Secretaries, legal counsel, compliance analysts, 
 
 ```text
 CIIN-CHECKER/
+├── api/
+│   └── index.py                  # Vercel Python Flask Serverless Function entrypoint (exports `app`)
 ├── frontend/                     # React 19 + Vite public verification web app
 │   ├── public/
 │   └── src/
@@ -66,6 +68,10 @@ CIIN-CHECKER/
 ├── docs/                         # API, database, setup, and MCA format research documentation
 ├── ai-chats/                     # Reserved for original unedited AI conversation Markdown exports
 │   └── README.md
+├── vercel.json                   # Single-project Vercel build, Python limits & API/SPA rewrites
+├── requirements.txt              # Root serverless runtime dependencies for Vercel Python runtime
+├── .python-version               # Pinned Python 3.12 runtime for Vercel / PaaS
+├── .vercelignore                 # Excludes local .env files, venv, node_modules & test artifacts
 ├── SUBMISSION_CHECKLIST.md       # Final evaluation deliverables checklist
 ├── .gitignore                    # Excludes .env files, venv, node_modules, dist, logs, and local DB artifacts
 └── README.md                     # Project overview and setup guide
@@ -216,37 +222,37 @@ npm run build
 
 ## Deployment Guide
 
-### 1. Backend on Koyeb (GitHub Deployment + Existing Render PostgreSQL `cin-checker-db`)
+### 1. Single-Project Full-Stack Deployment on Vercel (Recommended — Free Hobby Plan)
 
-The Flask backend runs cleanly on **Koyeb Free** (`0.1 vCPU`, `512 MB RAM`, `2 GB SSD`) using either **Python Buildpacks** (`backend/Procfile` + `backend/.python-version`) or **Docker** (`backend/Dockerfile`), while connecting securely over TLS (`sslmode=require`) to your already-migrated external Render PostgreSQL database (`cin-checker-db`).
+Deploy **both** the React/Vite frontend and the Flask backend inside **one Vercel project** at the same origin (zero cross-origin CORS configuration required for browser requests, zero paid add-ons required):
 
-- **Repository / Branch:** `https://github.com/Thirumugilathavan/CIIN-CHECKER` · `feature/data-integration-dashboard`
-- **Work Directory (Root Directory):** `backend`
-- **Instance & Region (Free Tier Only):**
-  - Instance: **Free** (`0.1 vCPU`, `512 MB RAM`) — do not select paid instances or add-ons
-  - Supported Free Region: **Frankfurt (`fra`)** or **Washington, D.C. (`was`)**
-- **Deployment Builder Options (from `backend/`):**
-  - **Option A — Buildpack (Recommended):** Uses [`backend/.python-version`](backend/.python-version) (`3.12`), [`backend/requirements.txt`](backend/requirements.txt), and [`backend/Procfile`](backend/Procfile):
-    - Build command: `pip install -r requirements.txt`
-    - Run command: `flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app`
-  - **Option B — Dockerfile:** Set Builder to **Dockerfile**, Dockerfile location to `backend/Dockerfile` (`WORKDIR /app`, `backend/.dockerignore` keeps local `.env` & `venv/` excluded, binds Gunicorn to `0.0.0.0:$PORT`).
-- **Health Check:** HTTP `GET` on `/api/v1/health` (port `$PORT` / `8000` in Dockerfile)
+- **GitHub Repository / Branch:** `https://github.com/Thirumugilathavan/CIIN-CHECKER` · `feature/data-integration-dashboard`
+- **Root Directory:** `.` (repository root — leave empty / root default in Vercel Project Settings)
+- **Framework / Build Configuration ([`vercel.json`](vercel.json)):**
+  - **Install Command:** `cd frontend && npm ci`
+  - **Build Command:** `cd frontend && npm run build`
+  - **Output Directory:** `frontend/dist`
+  - **Backend Entrypoint:** [`api/index.py`](api/index.py) (exports Flask WSGI `app`) using root [`requirements.txt`](requirements.txt) (~42 MB runtime footprint, well under Vercel's 250 MB limit) and [`/.python-version`](.python-version) (`3.12`)
+  - **Rewrites:** `/api/(.*)` → `/api/index` and SPA fallback routes → `/index.html`
+  - **Function Timeout (`maxDuration`):** `60` seconds configured on `api/index.py` (within Hobby plan Fluid Compute limits)
+  - **Serverless Connection Pooling:** [`backend/config.py`](backend/config.py) detects `VERCEL` automatically and switches SQLAlchemy to `NullPool` so frozen serverless containers never exhaust Render PostgreSQL `max_connections` (`100`).
+  - **Database Policy:** Connect to your existing migrated Render PostgreSQL database (`cin-checker-db`) via its External URL with TLS (`sslmode=require` automatically enforced by `config.py`). **Do not** run automatic migrations during Vercel builds or cold starts — the database schema is already at Alembic revision `02c2d031952e (head)` with `100` CIN and `25,259` LLP records intact.
 
-> **Database & Safety Note:** Point `DATABASE_URL` to your **External Database URL** for Render `cin-checker-db` (`dpg-...singapore-postgres.render.com`). [`backend/config.py`](backend/config.py) automatically converts `postgres://` / `postgresql://` → `postgresql+psycopg://` and enforces `sslmode=require` on external remote hosts. Do **not** re-run database migrations from backup — `flask db upgrade` safely confirms head `02c2d031952e` without altering your existing `100` company and `25,259` LLP records.
+**Vercel Dashboard Deployment Steps:**
+1. Open Vercel → **Add New → Project** → Import `Thirumugilathavan/CIIN-CHECKER` (Branch: `feature/data-integration-dashboard`, Free Hobby Plan).
+2. Keep **Root Directory** at repository root (`.`). Vercel automatically reads [`vercel.json`](vercel.json).
+3. Under **Environment Variables**, add the variables below (do not commit secrets into Git), then click **Deploy**.
+4. After deployment completes, verify `GET https://<your-vercel-domain>/api/v1/health`, CIN lookup, LLPIN lookup, and UI flows cleanly.
 
-> **Koyeb Account Policy Note:** Koyeb's Free tier does not bill for free-tier compute usage, but Koyeb account verification currently requires a payment method on file to mitigate abuse.
+**Required Vercel Environment Variables (Checklist — Use Your Secret Values in Vercel UI):**
 
-### 2. Backend Environment Variables (Koyeb / Production Checklist)
-
-| Variable | Description / Safe Example |
+| Variable | Value / Placeholder |
 | :--- | :--- |
 | `FLASK_ENV` | `production` |
-| `FLASK_APP` | `run.py` |
-| `SECRET_KEY` | `<REPLACE_WITH_LONG_RANDOM_SECRET>` |
 | `DATABASE_URL` | `<RENDER_EXTERNAL_DATABASE_URL>` (`postgresql://...@...singapore-postgres.render.com/cin_checker?sslmode=require`) |
+| `SECRET_KEY` | `<REPLACE_WITH_LONG_RANDOM_SECRET>` |
 | `DATA_GOV_API_KEY` | `<YOUR_DATA_GOV_API_KEY>` |
 | `DATA_GOV_API_BASE_URL` | `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` |
-| `FRONTEND_URL` | `<YOUR_ACTUAL_DEPLOYED_FRONTEND_ORIGIN>` (e.g., `https://your-app.vercel.app`, comma-separated if multiple; trailing slashes stripped automatically) |
 | `COMPANY_BULK_IMPORT_ENABLED` | `false` |
 | `ADMIN_IMPORT_TOKEN` | `<REPLACE_WITH_STRONG_ADMIN_TOKEN>` |
 | `BULK_VALIDATE_LIVE_CIN_LIMIT` | `25` |
@@ -254,19 +260,21 @@ The Flask backend runs cleanly on **Koyeb Free** (`0.1 vCPU`, `512 MB RAM`, `2 G
 | `DATA_GOV_LIVE_LOOKUP_RETRIES` | `3` |
 | `DATA_GOV_MIN_INTERVAL_SECONDS` | `0.15` |
 | `LOG_LEVEL` | `INFO` |
+| `FRONTEND_URL` | *(Optional on single-project Vercel — leave empty unless allowing additional custom origins; preview/production `VERCEL_URL` origins and same-origin requests are handled cleanly)* |
 
-### 3. Alternative Reference: Backend on Render (Single Web Service)
+> **Frontend Routing Note:** [`frontend/src/services/api.js`](frontend/src/services/api.js) automatically targets same-origin `/api/v1` on any deployed non-localhost domain when `VITE_API_URL` is unset (so no `VITE_API_URL` setup is needed for single-project Vercel deployments, while explicit `VITE_API_URL` overrides remain supported).
+>
+> **Vercel Platform Limit Note:** Vercel Functions enforce a `4.5 MB` HTTP request body limit. Public single and bulk verification requests (up to 250 identifiers JSON) are well under `50 KB`; large administrative `.csv`/`.xlsx` dataset uploads (`>4.5 MB`) would require direct WSGI hosting such as Render or Koyeb.
 
-- **Root Directory:** `backend` · **Runtime:** Python `3.12` (`backend/.python-version`)
+---
+
+### 2. Alternative Backend Hosting: Koyeb / Render (Optional WSGI Setup)
+
+For traditional always-on Gunicorn deployment (`backend/` Root Directory), use [`backend/Procfile`](backend/Procfile), [`backend/Dockerfile`](backend/Dockerfile), or [`render.yaml`](render.yaml) with:
 - **Build Command:** `pip install -r requirements.txt`
 - **Start Command:** `flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app`
-- **Health Check Path:** `/api/v1/health`
-
-### 4. Frontend (Static Vite SPA)
-- Set `VITE_API_URL=https://<your-deployed-koyeb-app>.koyeb.app/api/v1`.
-- Ensure `FRONTEND_URL` on Koyeb matches that deployed frontend origin exactly (`https://...`, no wildcard).
-- Build static bundle: `npm run build` (`frontend/dist/`).
-- Host `frontend/dist/` on Vercel/Netlify/Cloudflare Pages with SPA rewrite fallback to `index.html`.
+- **Health Check:** `/api/v1/health`
+- Set `FRONTEND_URL` to your deployed frontend origin and `VITE_API_URL` on the frontend to the backend's `/api/v1` URL.
 
 ---
 

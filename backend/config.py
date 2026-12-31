@@ -1,8 +1,8 @@
 import os
 from pathlib import Path
-from dotenv import load_dotenv
-
 from urllib.parse import urlparse
+from dotenv import load_dotenv
+from sqlalchemy.pool import NullPool
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -18,9 +18,30 @@ def _parse_int_env(name: str, default: int) -> int:
 
 
 def _parse_origins(raw: str | None) -> list[str]:
-    if not raw:
-        return ["http://localhost:5173", "http://127.0.0.1:5173"]
-    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip().rstrip("/")]
+    origins = (
+        [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip().rstrip("/")]
+        if raw
+        else ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+    if os.getenv("VERCEL"):
+        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = (os.getenv(env_key) or "").strip().rstrip("/")
+            if host:
+                url = host if host.startswith("http") else f"https://{host}"
+                if url not in origins:
+                    origins.append(url)
+    return origins
+
+
+def _build_engine_options() -> dict:
+    # Serverless platforms (Vercel) freeze worker containers; NullPool avoids leaking idle connections
+    # against managed PostgreSQL connection limits.
+    if os.getenv("VERCEL"):
+        return {"poolclass": NullPool}
+    return {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
 
 
 def _expand_dev_loopback_origins(origins: list[str]) -> list[str]:
@@ -77,10 +98,7 @@ class BaseConfig:
         default="postgresql+psycopg://localhost:5432/cin_checker",
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_pre_ping": True,
-        "pool_recycle": 300,
-    }
+    SQLALCHEMY_ENGINE_OPTIONS = _build_engine_options()
     CORS_ORIGINS = _parse_origins(os.getenv("FRONTEND_URL"))
     MAX_BULK_IDENTIFIERS = 500
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
