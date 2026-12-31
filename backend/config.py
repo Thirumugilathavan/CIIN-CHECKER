@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+from urllib.parse import urlparse
+
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 
@@ -18,7 +20,7 @@ def _parse_int_env(name: str, default: int) -> int:
 def _parse_origins(raw: str | None) -> list[str]:
     if not raw:
         return ["http://localhost:5173", "http://127.0.0.1:5173"]
-    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip().rstrip("/")]
 
 
 def _expand_dev_loopback_origins(origins: list[str]) -> list[str]:
@@ -40,15 +42,29 @@ def normalize_database_url(
     raw_url: str | None,
     default: str = "postgresql+psycopg://localhost:5432/cin_checker",
 ) -> str:
-    """Normalize PostgreSQL URL schemes for SQLAlchemy + Psycopg 3 without exposing or altering secrets."""
+    """Normalize PostgreSQL URLs for Psycopg 3 and enforce SSL on remote external PG hosts."""
     value = (raw_url or "").strip()
     if not value:
         return default
     lowered = value.lower()
     if lowered.startswith("postgres://"):
-        return "postgresql+psycopg://" + value[len("postgres://") :]
-    if lowered.startswith("postgresql://"):
-        return "postgresql+psycopg://" + value[len("postgresql://") :]
+        value = "postgresql+psycopg://" + value[len("postgres://") :]
+    elif lowered.startswith("postgresql://"):
+        value = "postgresql+psycopg://" + value[len("postgresql://") :]
+
+    lowered = value.lower()
+    if lowered.startswith("postgresql+psycopg://") and "sslmode=" not in lowered:
+        host = (urlparse(value).hostname or "").lower()
+        # Require TLS on public external PostgreSQL FQDNs (e.g., *.render.com) when sslmode is omitted,
+        # while keeping localhost / loopback / single-label internal VPC hostnames unchanged.
+        is_local_or_internal = (
+            not host
+            or host in {"localhost", "127.0.0.1", "::1"}
+            or "." not in host
+        )
+        if not is_local_or_internal:
+            sep = "&" if "?" in value else "?"
+            value = f"{value}{sep}sslmode=require"
     return value
 
 

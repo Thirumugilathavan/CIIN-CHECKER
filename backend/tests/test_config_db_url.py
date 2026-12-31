@@ -36,6 +36,36 @@ def test_normalize_database_url_preserves_existing_psycopg_and_sqlite_schemes():
     )
 
 
+def test_normalize_database_url_enforces_sslmode_on_external_remote_hosts():
+    # External Render PostgreSQL URL pasted without ?sslmode= gets sslmode=require
+    assert (
+        config.normalize_database_url(
+            "postgresql://user:pass@dpg-xyz.singapore-postgres.render.com/cin_checker"
+        )
+        == "postgresql+psycopg://user:pass@dpg-xyz.singapore-postgres.render.com/cin_checker?sslmode=require"
+    )
+    assert (
+        config.normalize_database_url(
+            "postgres://user:pass@dpg-xyz.singapore-postgres.render.com/cin_checker?connect_timeout=10"
+        )
+        == "postgresql+psycopg://user:pass@dpg-xyz.singapore-postgres.render.com/cin_checker?connect_timeout=10&sslmode=require"
+    )
+    # Explicit sslmode=verify-full is preserved without duplication
+    assert (
+        config.normalize_database_url(
+            "postgresql://user:pass@dpg-xyz.singapore-postgres.render.com/cin_checker?sslmode=verify-full"
+        )
+        == "postgresql+psycopg://user:pass@dpg-xyz.singapore-postgres.render.com/cin_checker?sslmode=verify-full"
+    )
+
+
+def test_parse_origins_strips_trailing_slashes_for_cors():
+    assert config._parse_origins("https://app.example.com/ , https://portal.example.com/") == [
+        "https://app.example.com",
+        "https://portal.example.com",
+    ]
+
+
 def test_create_app_uses_psycopg3_driver_for_render_postgres_urls():
     app = create_app(
         "production",

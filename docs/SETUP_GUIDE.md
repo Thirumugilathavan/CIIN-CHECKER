@@ -95,11 +95,19 @@ npm run build
 
 ---
 
-## 6. Render Production Deployment Settings
+## 6. Production Deployment Settings (Koyeb / Render)
 
-- **Root Directory:** `backend`
-- **Runtime:** `Python 3` (pinned to `3.12` via `backend/.python-version`)
+### Koyeb Web Service (Recommended Free Tier Target + External Render PostgreSQL)
+- **Repository / Branch:** `https://github.com/Thirumugilathavan/CIIN-CHECKER` · `feature/data-integration-dashboard`
+- **Work Directory:** `backend`
+- **Builder:** Buildpack (`backend/Procfile` + `backend/.python-version` `3.12`) or Dockerfile (`backend/Dockerfile`)
+- **Free Instance & Regions:** Free (`0.1 vCPU`, `512 MB RAM`) in **Frankfurt (`fra`)** or **Washington, D.C. (`was`)** *(note: Koyeb account signup requires a payment card on file)*
 - **Build Command:** `pip install -r requirements.txt`
-- **Start Command:** `flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app`
-- **Health Check Path:** `/api/v1/health`
-- **Required Env Vars:** `FLASK_ENV=production`, `FLASK_APP=run.py`, `SECRET_KEY`, `DATABASE_URL` (`postgres://` / `postgresql://` normalized to `postgresql+psycopg://` automatically), `DATA_GOV_API_KEY`, `DATA_GOV_API_BASE_URL`, `FRONTEND_URL`, `COMPANY_BULK_IMPORT_ENABLED=false`, `ADMIN_IMPORT_TOKEN`, `LOG_LEVEL=INFO`.
+- **Start / Run Command:** `flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app`
+- **Health Check:** HTTP `GET /api/v1/health`
+- **Database Connection:** Use Render `cin-checker-db` **External Database URL** (`backend/config.py` converts `postgres://` / `postgresql://` → `postgresql+psycopg://` and enforces `sslmode=require` on external FQDNs)
+- **Required Env Vars:** `FLASK_ENV=production`, `FLASK_APP=run.py`, `SECRET_KEY`, `DATABASE_URL`, `DATA_GOV_API_KEY`, `DATA_GOV_API_BASE_URL`, `FRONTEND_URL`, `COMPANY_BULK_IMPORT_ENABLED=false`, `ADMIN_IMPORT_TOKEN`, `BULK_VALIDATE_LIVE_CIN_LIMIT=25`, `DATA_GOV_LIVE_LOOKUP_TIMEOUT=15`, `DATA_GOV_LIVE_LOOKUP_RETRIES=3`, `DATA_GOV_MIN_INTERVAL_SECONDS=0.15`, `LOG_LEVEL=INFO`.
+
+### Render Web Service (Alternative Single-Region Option)
+- **Root Directory:** `backend` · **Runtime:** `Python 3` (`3.12` via `backend/.python-version`)
+- **Build / Start / Health:** Identical (`pip install -r requirements.txt`, `flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app`, `/api/v1/health`).
