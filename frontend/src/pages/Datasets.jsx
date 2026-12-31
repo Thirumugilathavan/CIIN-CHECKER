@@ -1,11 +1,22 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { CloudDownload, Database, FileUp, KeyRound, RefreshCw } from 'lucide-react';
+import {
+  CloudDownload,
+  Database,
+  Download,
+  Eye,
+  FileUp,
+  KeyRound,
+  RefreshCw,
+} from 'lucide-react';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import {
+  downloadImportRejectedCsv,
   getDataSources,
   getImportHistory,
+  getStatistics,
   importCompanyMaster,
+  previewDatasetFile,
   uploadCompanyDataset,
   uploadLlpDataset,
 } from '../services/api';
@@ -20,6 +31,14 @@ export default function Datasets({ health, onRefreshSystem }) {
   const [companyFile, setCompanyFile] = useState(null);
   const [llpFile, setLlpFile] = useState(null);
 
+  // Preview & Column Mapping state
+  const [previewData, setPreviewData] = useState(null);
+  const [previewKind, setPreviewKind] = useState('llp');
+  const [columnMapping, setColumnMapping] = useState({});
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [dbStats, setDbStats] = useState(null);
   const [imports, setImports] = useState([]);
   const [sources, setSources] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -31,12 +50,14 @@ export default function Datasets({ health, onRefreshSystem }) {
   const loadMetadata = useCallback(async () => {
     setLoadingHistory(true);
     try {
-      const [impRes, srcRes] = await Promise.all([
+      const [impRes, srcRes, statsRes] = await Promise.all([
         getImportHistory({ page: 1, per_page: 20 }),
         getDataSources(),
+        getStatistics(),
       ]);
       setImports(impRes.items || []);
       setSources(srcRes.sources || []);
+      setDbStats(statsRes);
     } catch (err) {
       setError(err.message || 'Failed to load dataset history.');
     } finally {
@@ -48,9 +69,47 @@ export default function Datasets({ health, onRefreshSystem }) {
     loadMetadata();
   }, [loadMetadata]);
 
+  const handleFileSelectAndPreview = async (file, kind) => {
+    if (kind === 'company') {
+      setCompanyFile(file);
+    } else {
+      setLlpFile(file);
+    }
+    if (!file) {
+      return;
+    }
+
+    setPreviewLoading(true);
+    setPreviewKind(kind);
+    setError(null);
+    try {
+      const res = await previewDatasetFile(file, kind, adminToken);
+      setPreviewData(res);
+      setColumnMapping(res.auto_mapping || {});
+    } catch (err) {
+      setPreviewData(null);
+      setError(err.message || 'Failed to preview selected file.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleMappingChange = (targetKey, sourceHeader) => {
+    setColumnMapping((prev) => {
+      const next = { ...prev };
+      if (!sourceHeader) {
+        delete next[targetKey];
+      } else {
+        next[targetKey] = sourceHeader;
+      }
+      return next;
+    });
+  };
+
   const handleApiImport = async (e) => {
     e.preventDefault();
     setActionLoading('api');
+    setUploadProgress(0);
     setError(null);
     setActionResult(null);
     try {
@@ -75,12 +134,20 @@ export default function Datasets({ health, onRefreshSystem }) {
       return;
     }
     setActionLoading('company-upload');
+    setUploadProgress(0);
     setError(null);
     setActionResult(null);
     try {
-      const res = await uploadCompanyDataset(companyFile, adminToken);
+      const activeMapping = previewKind === 'company' ? columnMapping : null;
+      const res = await uploadCompanyDataset(
+        companyFile,
+        adminToken,
+        activeMapping,
+        (pct) => setUploadProgress(pct)
+      );
       setActionResult(res.import_record);
       setCompanyFile(null);
+      setPreviewData(null);
       await loadMetadata();
       await onRefreshSystem?.();
     } catch (err) {
@@ -97,12 +164,20 @@ export default function Datasets({ health, onRefreshSystem }) {
       return;
     }
     setActionLoading('llp-upload');
+    setUploadProgress(0);
     setError(null);
     setActionResult(null);
     try {
-      const res = await uploadLlpDataset(llpFile, adminToken);
+      const activeMapping = previewKind === 'llp' ? columnMapping : null;
+      const res = await uploadLlpDataset(
+        llpFile,
+        adminToken,
+        activeMapping,
+        (pct) => setUploadProgress(pct)
+      );
       setActionResult(res.import_record);
       setLlpFile(null);
+      setPreviewData(null);
       await loadMetadata();
       await onRefreshSystem?.();
     } catch (err) {
@@ -119,15 +194,52 @@ export default function Datasets({ health, onRefreshSystem }) {
           Dataset Management &amp; Imports
         </h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Run controlled data.gov.in API imports, upload official MCA CSV/XLSX exports, and audit import logs.
+          Preview CSV/XLSX files, review column mappings, import official Company &amp; LLP records
+          into PostgreSQL, and download rejected-record reports.
         </p>
       </div>
+
+      {/* Actual PostgreSQL Counts */}
+      <section className="stats-grid" style={{ marginBottom: '1.25rem' }} aria-label="PostgreSQL record totals">
+        <div className="stat-card">
+          <div className="stat-label"><span>PostgreSQL Companies</span></div>
+          <div className="stat-value">
+            {dbStats ? dbStats.total_companies.toLocaleString('en-IN') : '—'}
+          </div>
+          <div className="stat-meta">Imported CIN records</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label"><span>PostgreSQL LLPs</span></div>
+          <div className="stat-value">
+            {dbStats ? dbStats.total_llps.toLocaleString('en-IN') : '—'}
+          </div>
+          <div className="stat-meta">Imported LLPIN records</div>
+        </div>
+        <div className="stat-card stat-card--valid">
+          <div className="stat-label"><span>Completed Imports</span></div>
+          <div className="stat-value">
+            {dbStats ? (dbStats.import_summary?.total_imports ?? imports.length) : '—'}
+          </div>
+          <div className="stat-meta">Tracked in `dataset_imports`</div>
+        </div>
+        <div className="stat-card stat-card--found">
+          <div className="stat-label"><span>Upload Limit</span></div>
+          <div className="stat-value" style={{ fontSize: '1.3rem', paddingTop: '0.2rem' }}>
+            25 MB / 100k rows
+          </div>
+          <div className="stat-meta">Multipart FormData streaming</div>
+        </div>
+      </section>
 
       {/* Security / Admin Auth Notice */}
       <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
         <div className="panel-header" style={{ marginBottom: '0.5rem' }}>
           <h2 className="panel-title">
-            <KeyRound size={16} style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }} aria-hidden="true" />
+            <KeyRound
+              size={16}
+              style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
+              aria-hidden="true"
+            />
             Administrative Access Control
           </h2>
           <span className="badge badge--neutral">
@@ -136,8 +248,8 @@ export default function Datasets({ health, onRefreshSystem }) {
         </div>
         <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
           Import endpoints keep database credentials and the data.gov.in API key strictly server-side.
-          In development without <code>ADMIN_IMPORT_TOKEN</code>, imports are restricted to localhost loopback.
-          If <code>ADMIN_IMPORT_TOKEN</code> is configured on the backend, enter it below (kept in browser memory only).
+          If <code>ADMIN_IMPORT_TOKEN</code> is configured on the backend, enter it below before
+          previewing or importing files.
         </p>
         <div style={{ maxWidth: '420px' }}>
           <label htmlFor="admin-import-token" className="form-label">
@@ -157,14 +269,45 @@ export default function Datasets({ health, onRefreshSystem }) {
 
       <ErrorMessage message={error} onDismiss={() => setError(null)} />
 
+      {/* Progress Banner */}
+      {actionLoading && (
+        <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
+          <div style={{ marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.9rem' }}>
+            {actionLoading === 'api'
+              ? 'Importing from data.gov.in API...'
+              : uploadProgress < 100
+                ? `Uploading dataset file (${uploadProgress}%)...`
+                : 'File uploaded — validating and upserting batches into PostgreSQL...'}
+          </div>
+          {actionLoading !== 'api' && (
+            <div className="dist-bar-track" style={{ height: '10px' }}>
+              <div className="dist-bar-fill" style={{ width: `${uploadProgress}%` }} />
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Import Result Summary */}
       {actionResult && (
         <div className="alert-box alert-box--info" style={{ marginBottom: '1.25rem' }}>
-          <div>
-            <strong>Import Completed ({actionResult.status}):</strong> Fetched{' '}
-            {actionResult.total_records}, inserted {actionResult.inserted_records}, updated{' '}
-            {actionResult.updated_records}, skipped duplicates {actionResult.skipped_records}, failed{' '}
-            {actionResult.failed_records}.
+          <div style={{ flex: 1 }}>
+            <strong>Import Completed ({actionResult.status}):</strong> Total{' '}
+            {actionResult.total_records.toLocaleString('en-IN')}, inserted{' '}
+            {actionResult.inserted_records.toLocaleString('en-IN')}, updated{' '}
+            {actionResult.updated_records.toLocaleString('en-IN')}, skipped duplicates/unchanged{' '}
+            {actionResult.skipped_records.toLocaleString('en-IN')}, failed{' '}
+            {actionResult.failed_records.toLocaleString('en-IN')}.
           </div>
+          {(actionResult.failed_records > 0 || actionResult.rejected_count > 0) && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => downloadImportRejectedCsv(actionResult.id)}
+            >
+              <Download size={14} aria-hidden="true" />
+              Download Rejected CSV
+            </button>
+          )}
         </div>
       )}
 
@@ -173,12 +316,15 @@ export default function Datasets({ health, onRefreshSystem }) {
         {/* 1. data.gov.in Company Master API */}
         <section className="panel-card">
           <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
-            <CloudDownload size={16} style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }} aria-hidden="true" />
+            <CloudDownload
+              size={16}
+              style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
+              aria-hidden="true"
+            />
             data.gov.in Company API
           </h2>
           <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-            Controlled paginated fetch from official RoC Company Master Data (capped at 100 records per request).
-            Portal notes baseline coverage up to 3 Nov 2023 alongside periodic updates.
+            Controlled fetch from official RoC Company Master Data (capped at 100 records/request).
           </p>
 
           <form onSubmit={handleApiImport} style={{ display: 'grid', gap: '0.65rem' }}>
@@ -217,11 +363,7 @@ export default function Datasets({ health, onRefreshSystem }) {
                 onChange={(e) => setOffset(e.target.value)}
               />
             </div>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={Boolean(actionLoading)}
-            >
+            <button type="submit" className="btn btn-primary" disabled={Boolean(actionLoading)}>
               {actionLoading === 'api' ? 'Importing...' : 'Run Controlled API Import'}
             </button>
           </form>
@@ -230,12 +372,16 @@ export default function Datasets({ health, onRefreshSystem }) {
         {/* 2. Company CSV/XLSX Upload */}
         <section className="panel-card">
           <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
-            <FileUp size={16} style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }} aria-hidden="true" />
+            <FileUp
+              size={16}
+              style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
+              aria-hidden="true"
+            />
             Company CSV / XLSX Upload
           </h2>
           <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-            Upload official company master CSV or Excel files (max 5 MB, 5,000 rows). Requires{' '}
-            <code>CIN</code> and <code>CompanyName</code> columns; supports upsert by CIN.
+            Select a <code>.csv</code> or <code>.xlsx</code> company file (up to 25 MB) to preview
+            columns and adjust mappings before importing.
           </p>
 
           <form onSubmit={handleCompanyUpload} style={{ display: 'grid', gap: '0.75rem' }}>
@@ -246,13 +392,13 @@ export default function Datasets({ health, onRefreshSystem }) {
                 type="file"
                 accept=".csv,.xlsx"
                 className="form-control"
-                onChange={(e) => setCompanyFile(e.target.files?.[0] || null)}
+                onChange={(e) => handleFileSelectAndPreview(e.target.files?.[0] || null, 'company')}
               />
             </div>
             <button
               type="submit"
               className="btn btn-navy"
-              disabled={Boolean(actionLoading) || !companyFile}
+              disabled={Boolean(actionLoading) || previewLoading || !companyFile}
             >
               {actionLoading === 'company-upload' ? 'Uploading...' : 'Upload Company Dataset'}
             </button>
@@ -262,13 +408,16 @@ export default function Datasets({ health, onRefreshSystem }) {
         {/* 3. LLP CSV/XLSX Upload */}
         <section className="panel-card">
           <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
-            <FileUp size={16} style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }} aria-hidden="true" />
+            <FileUp
+              size={16}
+              style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
+              aria-hidden="true"
+            />
             LLP Master Data Upload
           </h2>
           <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-            Official MCA CDM LLP Master Details (<code>mcacdm.nic.in/company-master-details</code>) require manual
-            CAPTCHA download. Export CSV/XLSX and upload here (requires <code>LLPIN</code> and{' '}
-            <code>LLP Name</code> columns).
+            Supports official MCA CDM LLP exports (<code>mcacdm.nic.in/company-master-details</code>
+            ) up to 25 MB / 100,000 rows with auto &amp; manual column mapping.
           </p>
 
           <form onSubmit={handleLlpUpload} style={{ display: 'grid', gap: '0.75rem' }}>
@@ -279,13 +428,13 @@ export default function Datasets({ health, onRefreshSystem }) {
                 type="file"
                 accept=".csv,.xlsx"
                 className="form-control"
-                onChange={(e) => setLlpFile(e.target.files?.[0] || null)}
+                onChange={(e) => handleFileSelectAndPreview(e.target.files?.[0] || null, 'llp')}
               />
             </div>
             <button
               type="submit"
               className="btn btn-navy"
-              disabled={Boolean(actionLoading) || !llpFile}
+              disabled={Boolean(actionLoading) || previewLoading || !llpFile}
             >
               {actionLoading === 'llp-upload' ? 'Uploading...' : 'Upload LLP Dataset'}
             </button>
@@ -293,11 +442,93 @@ export default function Datasets({ health, onRefreshSystem }) {
         </section>
       </div>
 
+      {/* File Preview & Column Mapping Panel */}
+      {previewLoading && <LoadingSpinner label="Parsing file preview and detecting columns..." />}
+
+      {previewData && (
+        <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">
+                <Eye
+                  size={16}
+                  style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
+                  aria-hidden="true"
+                />
+                File Preview &amp; Column Mapping ({previewData.filename})
+              </h2>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                {(previewData.file_size_bytes / (1024 * 1024)).toFixed(2)} MB ·{' '}
+                {previewData.total_rows.toLocaleString('en-IN')} rows detected ·{' '}
+                {previewData.headers.length} columns
+              </p>
+            </div>
+            <span className="badge badge--type">
+              Target: {previewKind === 'llp' ? 'LLP Master Table' : 'Company Master Table'}
+            </span>
+          </div>
+
+          <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.9rem' }}>
+            Automatic &amp; Manual Column Mapping
+          </h3>
+          <div className="form-grid" style={{ marginBottom: '1rem' }}>
+            {previewData.target_fields.map((tf) => (
+              <div key={tf.key} className="form-field">
+                <label htmlFor={`map-${tf.key}`} className="form-label">
+                  {tf.label}
+                </label>
+                <select
+                  id={`map-${tf.key}`}
+                  className="form-control"
+                  value={columnMapping[tf.key] || ''}
+                  onChange={(e) => handleMappingChange(tf.key, e.target.value)}
+                >
+                  <option value="">-- Not mapped --</option>
+                  {previewData.headers.map((hdr) => (
+                    <option key={hdr} value={hdr}>
+                      {hdr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+
+          <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.9rem' }}>
+            Sample Rows Preview (First {previewData.sample_rows.length} rows)
+          </h3>
+          <div className="table-scroll">
+            <table className="results-table">
+              <thead>
+                <tr>
+                  {previewData.headers.map((hdr) => (
+                    <th key={hdr}>{hdr}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {previewData.sample_rows.map((row, idx) => (
+                  <tr key={idx}>
+                    {previewData.headers.map((hdr) => (
+                      <td key={hdr}>{row[hdr] || '—'}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Registered Data Sources */}
       <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
         <div className="panel-header">
           <h2 className="panel-title">
-            <Database size={16} style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }} aria-hidden="true" />
+            <Database
+              size={16}
+              style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
+              aria-hidden="true"
+            />
             Registered Data Sources
           </h2>
           <button type="button" className="btn btn-secondary btn-sm" onClick={loadMetadata}>
@@ -308,7 +539,7 @@ export default function Datasets({ health, onRefreshSystem }) {
 
         {sources.length === 0 ? (
           <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            No data sources registered yet. Run an import above to record provenance metadata.
+            No data sources registered yet.
           </p>
         ) : (
           <div className="table-scroll">
@@ -336,8 +567,8 @@ export default function Datasets({ health, onRefreshSystem }) {
                     <td>
                       <span className="badge badge--type">{src.source_type}</span>
                     </td>
-                    <td className="mono">{src.company_count}</td>
-                    <td className="mono">{src.llp_count}</td>
+                    <td className="mono">{src.company_count.toLocaleString('en-IN')}</td>
+                    <td className="mono">{src.llp_count.toLocaleString('en-IN')}</td>
                     <td>{formatIsoDate(src.last_synced_at)}</td>
                   </tr>
                 ))}
@@ -350,7 +581,7 @@ export default function Datasets({ health, onRefreshSystem }) {
       {/* Import History */}
       <section className="panel-card">
         <div className="panel-header">
-          <h2 className="panel-title">Dataset Import History &amp; Failure Reports</h2>
+          <h2 className="panel-title">Dataset Import History &amp; Error Reports</h2>
         </div>
 
         {loadingHistory ? (
@@ -359,7 +590,7 @@ export default function Datasets({ health, onRefreshSystem }) {
           <div className="empty-state">No import runs recorded yet.</div>
         ) : (
           <div className="table-scroll">
-            <table className="results-table" style={{ minWidth: '780px' }}>
+            <table className="results-table" style={{ minWidth: '860px' }}>
               <thead>
                 <tr>
                   <th>ID</th>
@@ -384,7 +615,13 @@ export default function Datasets({ health, onRefreshSystem }) {
                         <td className="mono">#{imp.id}</td>
                         <td>
                           <strong>{imp.dataset_name}</strong>
-                          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                          <div
+                            style={{
+                              fontSize: '0.76rem',
+                              color: 'var(--text-secondary)',
+                              wordBreak: 'break-all',
+                            }}
+                          >
                             {imp.filename}
                           </div>
                         </td>
@@ -404,24 +641,34 @@ export default function Datasets({ health, onRefreshSystem }) {
                             {imp.status}
                           </span>
                         </td>
-                        <td className="mono">{imp.total_records}</td>
-                        <td className="mono">{imp.inserted_records}</td>
-                        <td className="mono">{imp.updated_records}</td>
-                        <td className="mono">{imp.skipped_records ?? 0}</td>
-                        <td className="mono">{imp.failed_records}</td>
+                        <td className="mono">{imp.total_records.toLocaleString('en-IN')}</td>
+                        <td className="mono">{imp.inserted_records.toLocaleString('en-IN')}</td>
+                        <td className="mono">{imp.updated_records.toLocaleString('en-IN')}</td>
+                        <td className="mono">{(imp.skipped_records ?? 0).toLocaleString('en-IN')}</td>
+                        <td className="mono">{imp.failed_records.toLocaleString('en-IN')}</td>
                         <td>{formatIsoDate(imp.completed_at || imp.imported_at)}</td>
                         <td>
-                          {imp.error_summary ? (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => setExpandedImportId(isOpen ? null : imp.id)}
-                            >
-                              {isOpen ? 'Hide' : 'View'}
-                            </button>
-                          ) : (
-                            '—'
-                          )}
+                          <div className="btn-group">
+                            {imp.error_summary && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setExpandedImportId(isOpen ? null : imp.id)}
+                              >
+                                {isOpen ? 'Hide' : 'Details'}
+                              </button>
+                            )}
+                            {(imp.failed_records > 0 || imp.rejected_count > 0) && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => downloadImportRejectedCsv(imp.id)}
+                              >
+                                <Download size={13} aria-hidden="true" />
+                                CSV
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                       {isOpen && imp.error_summary && (

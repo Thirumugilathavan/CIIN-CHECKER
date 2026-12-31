@@ -161,7 +161,7 @@ def list_companies(
     }
 
 
-def _apply_llp_filters(query, *, q: str = "", status: str = "", state: str = ""):
+def _apply_llp_filters(query, *, q: str = "", status: str = "", state: str = "", district: str = ""):
     if q:
         term = f"%{q.strip()}%"
         query = query.filter(
@@ -169,22 +169,33 @@ def _apply_llp_filters(query, *, q: str = "", status: str = "", state: str = "")
                 LLP.llpin.ilike(term),
                 LLP.llp_name.ilike(term),
                 LLP.roc_code.ilike(term),
+                LLP.district.ilike(term),
             )
         )
     if status:
         query = query.filter(LLP.llp_status.ilike(status.strip()))
     if state:
         query = query.filter(LLP.registered_state.ilike(state.strip()))
+    if district:
+        query = query.filter(LLP.district.ilike(district.strip()))
     return query
 
 
-def list_llps(*, page: int = 1, per_page: int = 20, q: str = "", status: str = "", state: str = "") -> dict:
+def list_llps(
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    q: str = "",
+    status: str = "",
+    state: str = "",
+    district: str = "",
+) -> dict:
     """Return paginated LLP records."""
     safe_page = max(1, page)
     safe_per_page = max(1, min(per_page, 100))
 
     base_query = db.session.query(LLP).options(joinedload(LLP.source))
-    filtered = _apply_llp_filters(base_query, q=q, status=status, state=state)
+    filtered = _apply_llp_filters(base_query, q=q, status=status, state=state, district=district)
     total = filtered.count()
     items = (
         filtered.order_by(LLP.updated_at.desc(), LLP.id.desc())
@@ -274,13 +285,14 @@ def export_companies_csv(*, q: str = "", status: str = "", state: str = "", cate
     return buf.getvalue()
 
 
-def export_llps_csv(*, q: str = "", status: str = "", state: str = "", max_rows: int = 5000) -> str:
+def export_llps_csv(*, q: str = "", status: str = "", state: str = "", district: str = "", max_rows: int = 50000) -> str:
     """Generate formula-safe CSV export from PostgreSQL llps matching filters."""
     query = _apply_llp_filters(
         db.session.query(LLP).options(joinedload(LLP.source)),
         q=q,
         status=status,
         state=state,
+        district=district,
     )
     rows = query.order_by(LLP.id.asc()).limit(max_rows).all()
 
@@ -293,6 +305,7 @@ def export_llps_csv(*, q: str = "", status: str = "", state: str = "", max_rows:
             "Status",
             "Incorporation Date",
             "Registered State",
+            "District",
             "ROC Code",
             "Obligation of Contribution",
             "Partners",
@@ -310,6 +323,7 @@ def export_llps_csv(*, q: str = "", status: str = "", state: str = "", max_rows:
                 _safe_csv_val(item.llp_status),
                 _safe_csv_val(item.incorporation_date.isoformat() if item.incorporation_date else ""),
                 _safe_csv_val(item.registered_state),
+                _safe_csv_val(item.district),
                 _safe_csv_val(item.roc_code),
                 _safe_csv_val(item.obligation_of_contribution),
                 _safe_csv_val(item.number_of_partners),
@@ -317,6 +331,31 @@ def export_llps_csv(*, q: str = "", status: str = "", state: str = "", max_rows:
                 _safe_csv_val(item.industrial_activity),
                 _safe_csv_val(item.registered_office_address),
                 _safe_csv_val(item.source.source_name if item.source else ""),
+            ]
+        )
+    return buf.getvalue()
+
+
+def export_import_rejected_csv(import_id: int) -> str | None:
+    """Generate formula-safe CSV report of rejected rows for a dataset import."""
+    record = db.session.query(DatasetImport).filter(DatasetImport.id == import_id).first()
+    if record is None:
+        return None
+
+    rejected = record.rejected_rows if isinstance(record.rejected_rows, list) else []
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Import ID", "Row Number", "Identifier", "Failure Reason", "Raw Record JSON"])
+    import json
+
+    for entry in rejected:
+        writer.writerow(
+            [
+                record.id,
+                _safe_csv_val(entry.get("row")),
+                _safe_csv_val(entry.get("identifier")),
+                _safe_csv_val(entry.get("reason")),
+                _safe_csv_val(json.dumps(entry.get("raw") or {}, ensure_ascii=False)),
             ]
         )
     return buf.getvalue()
@@ -434,6 +473,45 @@ def get_dataset_statistics() -> dict:
     )
     state_distribution = [{"state": row[0] or "Unspecified", "count": int(row[1])} for row in state_rows]
 
+    company_roc_rows = (
+        db.session.query(Company.roc_code, func.count(Company.id))
+        .group_by(Company.roc_code)
+        .order_by(func.count(Company.id).desc())
+        .limit(20)
+        .all()
+    )
+    company_roc_distribution = [
+        {"roc": row[0] or "Unspecified", "count": int(row[1])} for row in company_roc_rows
+    ]
+
+    llp_state_rows = (
+        db.session.query(LLP.registered_state, func.count(LLP.id))
+        .group_by(LLP.registered_state)
+        .order_by(func.count(LLP.id).desc())
+        .limit(20)
+        .all()
+    )
+    llp_state_distribution = [
+        {"state": row[0] or "Unspecified", "count": int(row[1])} for row in llp_state_rows
+    ]
+
+    llp_roc_rows = (
+        db.session.query(LLP.roc_code, func.count(LLP.id))
+        .group_by(LLP.roc_code)
+        .order_by(func.count(LLP.id).desc())
+        .limit(20)
+        .all()
+    )
+    llp_roc_distribution = [
+        {"roc": row[0] or "Unspecified", "count": int(row[1])} for row in llp_roc_rows
+    ]
+
+    active_llps = sum(
+        row["count"]
+        for row in llp_status_distribution
+        if str(row["status"]).strip().lower() == "active"
+    )
+
     recent_import_rows = (
         db.session.query(DatasetImport)
         .options(joinedload(DatasetImport.source))
@@ -463,11 +541,16 @@ def get_dataset_statistics() -> dict:
         "total_records": int(total_companies) + int(total_llps),
         "active_companies": active_companies,
         "inactive_or_other_companies": inactive_or_other_companies,
+        "active_llps": active_llps,
+        "inactive_or_other_llps": max(0, int(total_llps) - active_llps),
         "company_status_distribution": company_status_distribution,
         "llp_status_distribution": llp_status_distribution,
         "company_categories": company_categories,
         "company_classes": company_classes,
         "state_distribution": state_distribution,
+        "company_roc_distribution": company_roc_distribution,
+        "llp_state_distribution": llp_state_distribution,
+        "llp_roc_distribution": llp_roc_distribution,
         "data_sources": list_data_sources(),
         "recent_imports": recent_imports,
         "import_summary": {

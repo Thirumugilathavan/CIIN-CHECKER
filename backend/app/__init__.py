@@ -58,9 +58,11 @@ def _configure_logging(app: Flask) -> None:
 def _register_error_handlers(app: Flask) -> None:
     @app.errorhandler(RequestEntityTooLarge)
     def handle_payload_too_large(_err):
+        max_bytes = int(app.config.get("MAX_CONTENT_LENGTH") or 0)
+        max_mb = round(max_bytes / (1024 * 1024), 1) if max_bytes else 25
         payload, status = build_error_response(
             "PAYLOAD_TOO_LARGE",
-            "Request payload exceeds the maximum allowed size.",
+            f"Request payload exceeds the maximum allowed size ({max_mb} MB).",
             413,
         )
         return jsonify(payload), status

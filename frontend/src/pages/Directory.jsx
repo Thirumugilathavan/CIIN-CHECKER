@@ -27,10 +27,14 @@ export default function Directory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [stateFilter, setStateFilter] = useState('');
+  const [districtFilter, setDistrictFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [page, setPage] = useState(1);
 
-  const [listData, setListData] = useState({ items: [], pagination: { page: 1, per_page: 15, total: 0, total_pages: 0 } });
+  const [listData, setListData] = useState({
+    items: [],
+    pagination: { page: 1, per_page: 15, total: 0, total_pages: 0 },
+  });
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState(null);
   const [selectedRecord, setSelectedRecord] = useState(null);
@@ -49,14 +53,14 @@ export default function Directory() {
       const data =
         activeTab === 'companies'
           ? await getCompanies({ ...params, category: categoryFilter || undefined })
-          : await getLLPs(params);
+          : await getLLPs({ ...params, district: districtFilter || undefined });
       setListData(data);
     } catch (err) {
       setListError(err.message || 'Unable to load directory records.');
     } finally {
       setListLoading(false);
     }
-  }, [activeTab, page, searchQuery, statusFilter, stateFilter, categoryFilter]);
+  }, [activeTab, page, searchQuery, statusFilter, stateFilter, districtFilter, categoryFilter]);
 
   useEffect(() => {
     loadDirectory();
@@ -74,7 +78,9 @@ export default function Directory() {
     e.preventDefault();
     const trimmed = lookupInput.trim();
     if (!trimmed) {
-      setLookupError(`Enter a ${activeTab === 'companies' ? '21-character CIN' : 'LLPIN (e.g. AAA-1234)'} to look up.`);
+      setLookupError(
+        `Enter a ${activeTab === 'companies' ? '21-character CIN' : 'LLPIN (e.g. AAA-0016)'} to look up.`
+      );
       return;
     }
     setLookupLoading(true);
@@ -104,7 +110,7 @@ export default function Directory() {
       if (activeTab === 'companies') {
         await downloadCompaniesCsv({ ...params, category: categoryFilter || undefined });
       } else {
-        await downloadLLPsCsv(params);
+        await downloadLLPsCsv({ ...params, district: districtFilter || undefined });
       }
     } catch (err) {
       setListError(err.message || 'CSV export failed.');
@@ -131,7 +137,11 @@ export default function Directory() {
           className={`filter-pill ${activeTab === 'companies' ? 'filter-pill--active' : ''}`}
           onClick={() => handleTabSwitch('companies')}
         >
-          <Building2 size={14} style={{ verticalAlign: 'text-bottom', marginRight: '0.35rem' }} aria-hidden="true" />
+          <Building2
+            size={14}
+            style={{ verticalAlign: 'text-bottom', marginRight: '0.35rem' }}
+            aria-hidden="true"
+          />
           Companies (CIN)
         </button>
         <button
@@ -141,7 +151,11 @@ export default function Directory() {
           className={`filter-pill ${activeTab === 'llps' ? 'filter-pill--active' : ''}`}
           onClick={() => handleTabSwitch('llps')}
         >
-          <Layers size={14} style={{ verticalAlign: 'text-bottom', marginRight: '0.35rem' }} aria-hidden="true" />
+          <Layers
+            size={14}
+            style={{ verticalAlign: 'text-bottom', marginRight: '0.35rem' }}
+            aria-hidden="true"
+          />
           Limited Liability Partnerships (LLPIN)
         </button>
       </div>
@@ -149,9 +163,14 @@ export default function Directory() {
       {/* Single Identifier Direct Lookup */}
       <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
         <h2 className="panel-title" style={{ marginBottom: '0.65rem' }}>
-          {activeTab === 'companies' ? 'Single CIN Validation & Lookup' : 'Single LLPIN Validation & Lookup'}
+          {activeTab === 'companies'
+            ? 'Single CIN Validation & Lookup'
+            : 'Single LLPIN Validation & Lookup'}
         </h2>
-        <form onSubmit={handleSingleLookup} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+        <form
+          onSubmit={handleSingleLookup}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}
+        >
           <label htmlFor="single-id-lookup" className="sr-only">
             {activeTab === 'companies' ? 'Enter 21-character CIN' : 'Enter LLPIN'}
           </label>
@@ -163,7 +182,7 @@ export default function Directory() {
             value={lookupInput}
             onChange={(e) => setLookupInput(e.target.value)}
             placeholder={
-              activeTab === 'companies' ? 'e.g. U27900GJ2025PTC166696' : 'e.g. AAA-1234'
+              activeTab === 'companies' ? 'e.g. U27900GJ2025PTC166696' : 'e.g. AAA-0016'
             }
           />
           <button type="submit" className="btn btn-primary" disabled={lookupLoading}>
@@ -204,10 +223,13 @@ export default function Directory() {
         <div className="panel-header">
           <div>
             <h2 className="panel-title">
-              {activeTab === 'companies' ? 'Imported Companies Directory' : 'Imported LLPs Directory'}
+              {activeTab === 'companies'
+                ? 'Imported Companies Directory'
+                : 'Imported LLPs Directory'}
             </h2>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              {listData.pagination.total} matching records in local PostgreSQL.
+              {listData.pagination.total.toLocaleString('en-IN')} matching records in local
+              PostgreSQL.
             </p>
           </div>
           <button
@@ -223,7 +245,9 @@ export default function Directory() {
 
         <div className="form-grid" style={{ marginBottom: '1rem' }}>
           <div className="form-field">
-            <label htmlFor="dir-search" className="form-label">Search Identifier / Name / ROC</label>
+            <label htmlFor="dir-search" className="form-label">
+              Search Identifier / Name / ROC
+            </label>
             <input
               id="dir-search"
               type="search"
@@ -233,11 +257,13 @@ export default function Directory() {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search name, CIN/LLPIN, or ROC..."
+              placeholder="Search name, CIN/LLPIN, ROC, or district..."
             />
           </div>
           <div className="form-field">
-            <label htmlFor="dir-status" className="form-label">Registration Status</label>
+            <label htmlFor="dir-status" className="form-label">
+              Registration Status
+            </label>
             <input
               id="dir-status"
               type="text"
@@ -251,7 +277,9 @@ export default function Directory() {
             />
           </div>
           <div className="form-field">
-            <label htmlFor="dir-state" className="form-label">State</label>
+            <label htmlFor="dir-state" className="form-label">
+              State
+            </label>
             <input
               id="dir-state"
               type="text"
@@ -261,12 +289,14 @@ export default function Directory() {
                 setStateFilter(e.target.value);
                 setPage(1);
               }}
-              placeholder="e.g. Gujarat or GJ"
+              placeholder="e.g. Tamil Nadu or Gujarat"
             />
           </div>
-          {activeTab === 'companies' && (
+          {activeTab === 'companies' ? (
             <div className="form-field">
-              <label htmlFor="dir-category" className="form-label">Company Category</label>
+              <label htmlFor="dir-category" className="form-label">
+                Company Category
+              </label>
               <input
                 id="dir-category"
                 type="text"
@@ -277,6 +307,23 @@ export default function Directory() {
                   setPage(1);
                 }}
                 placeholder="e.g. Company limited by shares"
+              />
+            </div>
+          ) : (
+            <div className="form-field">
+              <label htmlFor="dir-district" className="form-label">
+                District
+              </label>
+              <input
+                id="dir-district"
+                type="text"
+                className="form-control"
+                value={districtFilter}
+                onChange={(e) => {
+                  setDistrictFilter(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="e.g. Chennai or Coimbatore"
               />
             </div>
           )}
@@ -291,7 +338,7 @@ export default function Directory() {
             <p style={{ margin: 0 }}>
               {activeTab === 'companies'
                 ? 'No company records match your filters in the imported dataset.'
-                : 'No LLP records are imported yet or none match your filters. Upload an official MCA CDM LLP dataset on the Datasets page.'}
+                : 'No LLP records match your filters or none are imported yet.'}
             </p>
           </div>
         ) : (
@@ -304,6 +351,7 @@ export default function Directory() {
                     <th>Entity Name</th>
                     <th>Status</th>
                     <th>State</th>
+                    {activeTab === 'llps' && <th>District</th>}
                     <th>ROC</th>
                     <th>Inc. Date</th>
                     <th>Details</th>
@@ -315,9 +363,10 @@ export default function Directory() {
                       <td className="mono" style={{ fontWeight: 600 }}>
                         {row.cin || row.llpin}
                       </td>
-                      <td>{row.company_name || row.llp_name || '—'}</td>
+                      <td>{row.company_name || row.llp_name || 'Name not available'}</td>
                       <td>{row.company_status || row.llp_status || '—'}</td>
                       <td>{row.registered_state || '—'}</td>
+                      {activeTab === 'llps' && <td>{row.district || '—'}</td>}
                       <td>{row.roc_code || '—'}</td>
                       <td>{formatIsoDate(row.incorporation_date)}</td>
                       <td>
@@ -375,7 +424,7 @@ export default function Directory() {
             }}
           >
             <h3 style={{ margin: '0 0 0.75rem', fontSize: '1rem' }}>
-              {selectedRecord.company_name || selectedRecord.llp_name} (
+              {selectedRecord.company_name || selectedRecord.llp_name || 'Name not available'} (
               <span className="mono">{selectedRecord.cin || selectedRecord.llpin}</span>)
             </h3>
             <div className="detail-grid" style={{ marginBottom: 0 }}>
@@ -386,10 +435,11 @@ export default function Directory() {
                 </div>
               </div>
               <div className="detail-field">
-                <div className="detail-field-label">ROC &amp; State</div>
+                <div className="detail-field-label">ROC, District &amp; State</div>
                 <div className="detail-field-value">
-                  {[selectedRecord.roc_code, selectedRecord.registered_state].filter(Boolean).join(' · ') ||
-                    'Not available'}
+                  {[selectedRecord.roc_code, selectedRecord.district, selectedRecord.registered_state]
+                    .filter(Boolean)
+                    .join(' · ') || 'Not available'}
                 </div>
               </div>
               <div className="detail-field">
@@ -441,19 +491,6 @@ export default function Directory() {
                 </>
               ) : (
                 <>
-                  <div className="detail-field">
-                    <div className="detail-field-label">Obligation of Contribution</div>
-                    <div className="detail-field-value">
-                      {formatCurrencyINR(selectedRecord.obligation_of_contribution)}
-                    </div>
-                  </div>
-                  <div className="detail-field">
-                    <div className="detail-field-label">Partners / Designated Partners</div>
-                    <div className="detail-field-value">
-                      {selectedRecord.number_of_partners ?? '—'} /{' '}
-                      {selectedRecord.number_of_designated_partners ?? '—'}
-                    </div>
-                  </div>
                   <div className="detail-field">
                     <div className="detail-field-label">Industrial Activity</div>
                     <div className="detail-field-value">

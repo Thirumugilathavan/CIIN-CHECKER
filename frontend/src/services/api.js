@@ -7,10 +7,20 @@ const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 20000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  timeout: 30000,
+});
+
+// Ensure FormData lets the browser set multipart/form-data with its exact boundary,
+// while JSON requests automatically receive application/json.
+apiClient.interceptors.request.use((config) => {
+  if (config.data instanceof FormData) {
+    if (config.headers) {
+      delete config.headers['Content-Type'];
+    }
+  } else if (config.headers && !config.headers['Content-Type']) {
+    config.headers['Content-Type'] = 'application/json';
+  }
+  return config;
 });
 
 export function normalizeApiError(error) {
@@ -56,6 +66,18 @@ export function normalizeApiError(error) {
 function buildAdminHeaders(adminToken) {
   const trimmed = (adminToken || '').trim();
   return trimmed ? { 'X-Admin-Token': trimmed } : {};
+}
+
+function triggerCsvDownload(blobData, filename) {
+  const blob = new Blob([blobData], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export async function checkBackend() {
@@ -106,15 +128,7 @@ export async function downloadCompaniesCsv(params = {}) {
       params,
       responseType: 'blob',
     });
-    const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `companies-export-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerCsvDownload(response.data, `companies-export-${new Date().toISOString().slice(0, 10)}.csv`);
     return true;
   } catch (error) {
     throw normalizeApiError(error);
@@ -145,15 +159,7 @@ export async function downloadLLPsCsv(params = {}) {
       params,
       responseType: 'blob',
     });
-    const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `llps-export-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerCsvDownload(response.data, `llps-export-${new Date().toISOString().slice(0, 10)}.csv`);
     return true;
   } catch (error) {
     throw normalizeApiError(error);
@@ -173,6 +179,18 @@ export async function getImportHistory(params = {}) {
   try {
     const response = await apiClient.get('/imports', { params });
     return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function downloadImportRejectedCsv(importId) {
+  try {
+    const response = await apiClient.get(`/imports/${encodeURIComponent(importId)}/errors/export`, {
+      responseType: 'blob',
+    });
+    triggerCsvDownload(response.data, `import-${importId}-rejected-records.csv`);
+    return true;
   } catch (error) {
     throw normalizeApiError(error);
   }
@@ -200,16 +218,14 @@ export async function importCompanyMaster({ limit = 10, page_size = 10, offset =
   }
 }
 
-export async function uploadCompanyDataset(file, adminToken = '') {
+export async function previewDatasetFile(file, datasetKind = 'llp', adminToken = '') {
   try {
     const formData = new FormData();
     formData.append('file', file);
-    const response = await apiClient.post('/import/companies/upload', formData, {
-      headers: {
-        ...buildAdminHeaders(adminToken),
-        'Content-Type': 'multipart/form-data',
-      },
-      timeout: 60000,
+    formData.append('dataset_kind', datasetKind);
+    const response = await apiClient.post('/import/preview', formData, {
+      headers: buildAdminHeaders(adminToken),
+      timeout: 120000,
     });
     return response.data;
   } catch (error) {
@@ -217,16 +233,43 @@ export async function uploadCompanyDataset(file, adminToken = '') {
   }
 }
 
-export async function uploadLlpDataset(file, adminToken = '') {
+export async function uploadCompanyDataset(file, adminToken = '', columnMapping = null, onProgress = null) {
   try {
     const formData = new FormData();
     formData.append('file', file);
-    const response = await apiClient.post('/import/llps/upload', formData, {
-      headers: {
-        ...buildAdminHeaders(adminToken),
-        'Content-Type': 'multipart/form-data',
+    if (columnMapping) {
+      formData.append('column_mapping', JSON.stringify(columnMapping));
+    }
+    const response = await apiClient.post('/import/companies/upload', formData, {
+      headers: buildAdminHeaders(adminToken),
+      timeout: 300000,
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total) {
+          onProgress(Math.round((evt.loaded / evt.total) * 100));
+        }
       },
-      timeout: 60000,
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
+export async function uploadLlpDataset(file, adminToken = '', columnMapping = null, onProgress = null) {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (columnMapping) {
+      formData.append('column_mapping', JSON.stringify(columnMapping));
+    }
+    const response = await apiClient.post('/import/llps/upload', formData, {
+      headers: buildAdminHeaders(adminToken),
+      timeout: 300000,
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total) {
+          onProgress(Math.round((evt.loaded / evt.total) * 100));
+        }
+      },
     });
     return response.data;
   } catch (error) {

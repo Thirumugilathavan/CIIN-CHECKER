@@ -48,6 +48,8 @@ export default function Home({ health, stats, onRefreshStatus }) {
   const totalLlps = stats?.total_llps ?? 0;
   const activeCompanies = stats?.active_companies ?? 0;
   const otherCompanies = stats?.inactive_or_other_companies ?? 0;
+  const activeLlps = stats?.active_llps ?? 0;
+  const otherLlps = stats?.inactive_or_other_llps ?? 0;
 
   return (
     <div>
@@ -119,7 +121,9 @@ export default function Home({ health, stats, onRefreshStatus }) {
             <div className="stat-value">
               {stats ? totalLlps.toLocaleString('en-IN') : '—'}
             </div>
-            <div className="stat-meta">Stored in PostgreSQL `llps`</div>
+            <div className="stat-meta">
+              {stats ? `${activeLlps.toLocaleString('en-IN')} active · ${otherLlps.toLocaleString('en-IN')} other` : 'PostgreSQL `llps`'}
+            </div>
           </div>
 
           <div className="stat-card stat-card--valid">
@@ -154,40 +158,57 @@ export default function Home({ health, stats, onRefreshStatus }) {
       <div className="dashboard-split-grid">
         <section className="panel-card">
           <div className="panel-header">
-            <h2 className="panel-title">State-wise Company Distribution</h2>
-            <span className="badge badge--neutral">Imported Dataset</span>
-          </div>
-          <DistributionBars
-            items={stats?.state_distribution}
-            labelKey="state"
-            emptyText="No company state records imported yet. Use Datasets to import RoC company data."
-          />
-        </section>
-
-        <section className="panel-card">
-          <div className="panel-header">
-            <h2 className="panel-title">Company Category &amp; Status Breakdown</h2>
+            <h2 className="panel-title">State &amp; ROC Breakdown</h2>
             <span className="badge badge--neutral">Imported Dataset</span>
           </div>
           <div style={{ display: 'grid', gap: '1.1rem' }}>
             <div>
               <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                By Registration Status
+                Company States
               </h3>
               <DistributionBars
-                items={stats?.company_status_distribution}
-                labelKey="status"
-                emptyText="No status records available yet."
+                items={stats?.state_distribution}
+                labelKey="state"
+                emptyText="No company state records imported yet."
               />
             </div>
             <div>
               <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                By Category
+                LLP ROC Jurisdictions &amp; States
+              </h3>
+              <DistributionBars
+                items={stats?.llp_roc_distribution}
+                labelKey="roc"
+                emptyText="No LLP ROC records imported yet."
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="panel-card">
+          <div className="panel-header">
+            <h2 className="panel-title">Status &amp; Category Breakdown</h2>
+            <span className="badge badge--neutral">Imported Dataset</span>
+          </div>
+          <div style={{ display: 'grid', gap: '1.1rem' }}>
+            <div>
+              <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                LLP Registration Statuses
+              </h3>
+              <DistributionBars
+                items={stats?.llp_status_distribution}
+                labelKey="status"
+                emptyText="No LLP status records imported yet."
+              />
+            </div>
+            <div>
+              <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                Company Categories
               </h3>
               <DistributionBars
                 items={stats?.company_categories}
                 labelKey="category"
-                emptyText="No category records available yet."
+                emptyText="No company category records available yet."
               />
             </div>
           </div>
@@ -241,7 +262,8 @@ export default function Home({ health, stats, onRefreshStatus }) {
                         </span>
                       </td>
                       <td className="mono">
-                        +{imp.inserted_records} / ~{imp.updated_records}
+                        +{imp.inserted_records.toLocaleString('en-IN')} / ~
+                        {imp.updated_records.toLocaleString('en-IN')}
                       </td>
                       <td>{formatIsoDate(imp.imported_at)}</td>
                     </tr>
@@ -301,7 +323,11 @@ export default function Home({ health, stats, onRefreshStatus }) {
             <div className="kv-item">
               <span className="kv-label">CSV Export</span>
               <span className="kv-val">
-                <FileSpreadsheet size={13} style={{ verticalAlign: 'text-bottom', marginRight: '0.25rem' }} aria-hidden="true" />
+                <FileSpreadsheet
+                  size={13}
+                  style={{ verticalAlign: 'text-bottom', marginRight: '0.25rem' }}
+                  aria-hidden="true"
+                />
                 Formula-safe RFC 4180
               </span>
             </div>

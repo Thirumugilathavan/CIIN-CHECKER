@@ -22,12 +22,12 @@ React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ Post
 - **Official `data.gov.in` RoC Company Master Data Integration:**
   - Controlled, paginated API importer (`POST /api/v1/import/company-master`, capped at 100 records per request) fetching from `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` with explicit `User-Agent: CIN-LLPIN-Checker/1.0`, retry/429 backoff, duplicate skipping, and per-CIN PostgreSQL upserts across all 16 official source fields.
 - **LLP Master Data File-Import Workflow:**
-  - Investigation of `https://mcacdm.nic.in/company-master-details` confirmed that MCA CDM LLP Master Details exports are CAPTCHA-gated with no unauthenticated public REST API. The platform therefore provides a secure `.csv` / `.xlsx` upload & upsert pipeline (`POST /api/v1/import/llps/upload`) with flexible column mapping, LLPIN validation, and import error reporting.
+  - Investigation of `https://mcacdm.nic.in/company-master-details` confirmed that MCA CDM LLP Master Details exports are CAPTCHA-gated with no unauthenticated public REST API. The platform provides a multipart `.csv` / `.xlsx` upload & non-destructive upsert pipeline (`POST /api/v1/import/llps/upload` + `POST /api/v1/import/preview`) supporting files up to 25 MB / 100,000 rows (configurable via env), automatic & manual column mapping, duplicate detection, downloadable rejected-record reports (`GET /api/v1/imports/<id>/errors/export`), and full 9-column MCA mapping (including `district` and nullable `llp_name`).
 - **Live Database-Backed Dashboard & Directory:**
-  - **Dashboard (`/`):** Displays live PostgreSQL counts (imported companies, LLPs, active vs. other status counts, state distribution, category breakdown, recent import runs, and API/DB health).
+  - **Dashboard (`/`):** Displays live PostgreSQL counts (imported companies, LLPs, active vs. other status counts, company/LLP state and ROC distributions, category breakdown, recent import runs, and API/DB health).
   - **Bulk Checker (`/checker`):** Validates up to 500 mixed CINs/LLPINs per batch, separates format validity from database matches, and exports RFC 4180 formula-safe CSVs.
-  - **Directory & Search (`/directory`):** Single CIN/LLPIN lookup, paginated searchable/filterable PostgreSQL company & LLP listings, detailed inspection panels, and server-side CSV export.
-  - **Datasets (`/datasets`):** Administrative UI for controlled API imports, CSV/XLSX uploads, source provenance, and import failure logs.
+  - **Directory & Search (`/directory`):** Single CIN/LLPIN lookup, paginated searchable/filterable PostgreSQL company & LLP listings (including `district` search/filter), detailed inspection panels, and server-side CSV export.
+  - **Datasets (`/datasets`):** Administrative UI for controlled API imports, CSV/XLSX preview & column mapping uploads with live progress, source provenance, live PostgreSQL counts, and rejected-record CSV export.
 
 ---
 

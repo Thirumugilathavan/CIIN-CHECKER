@@ -18,8 +18,10 @@ vi.mock('../services/api', () => ({
   getImportHistory: vi.fn(),
   getDataSources: vi.fn(),
   importCompanyMaster: vi.fn(),
+  previewDatasetFile: vi.fn(),
   uploadCompanyDataset: vi.fn(),
   uploadLlpDataset: vi.fn(),
+  downloadImportRejectedCsv: vi.fn(),
 }));
 
 describe('CIN & LLPIN Checker App integration', () => {
@@ -41,13 +43,22 @@ describe('CIN & LLPIN Checker App integration', () => {
     api.getStatistics.mockResolvedValue({
       success: true,
       total_companies: 10,
-      total_llps: 0,
-      total_records: 10,
+      total_llps: 25259,
+      total_records: 25269,
       active_companies: 10,
       inactive_or_other_companies: 0,
+      active_llps: 22000,
+      inactive_or_other_llps: 3259,
       company_status_distribution: [{ status: 'Active', count: 10 }],
       company_categories: [{ category: 'Company limited by shares', count: 10 }],
       state_distribution: [{ state: 'Gujarat', count: 10 }],
+      company_roc_distribution: [{ roc: 'ROC Ahmedabad', count: 10 }],
+      llp_state_distribution: [{ state: 'Tamil Nadu', count: 25259 }],
+      llp_roc_distribution: [
+        { roc: 'ROC Chennai', count: 19561 },
+        { roc: 'ROC Coimbatore', count: 5698 },
+      ],
+      llp_status_distribution: [{ status: 'Active', count: 22000 }],
       recent_imports: [
         {
           id: 1,
@@ -56,12 +67,46 @@ describe('CIN & LLPIN Checker App integration', () => {
           status: 'COMPLETED',
           inserted_records: 10,
           updated_records: 0,
+          skipped_records: 0,
+          failed_records: 0,
+          rejected_count: 0,
           imported_at: '2026-12-31T04:48:00+00:00',
         },
       ],
       last_import: { status: 'COMPLETED' },
       last_import_date: '2026-12-31T04:48:00+00:00',
       dataset_coverage_note: 'Counts reflect imported PostgreSQL records.',
+    });
+    api.previewDatasetFile.mockResolvedValue({
+      success: true,
+      filename: 'llps.csv',
+      import_type: 'CSV',
+      file_size_bytes: 120,
+      total_rows: 1,
+      headers: ['LLPin', 'LLP Name', 'Company District'],
+      sample_rows: [{ LLPin: 'AAZ-1111', 'LLP Name': 'Sample LLP', 'Company District': 'Chennai' }],
+      auto_mapping: { llpin: 'LLPin', llp_name: 'LLP Name', district: 'Company District' },
+      target_fields: [
+        { key: 'llpin', label: 'LLPIN', required: true },
+        { key: 'llp_name', label: 'LLP Name', required: false },
+        { key: 'district', label: 'District', required: false },
+      ],
+    });
+    api.uploadLlpDataset.mockResolvedValue({
+      success: true,
+      import_record: {
+        id: 2,
+        dataset_name: 'LLP Master Dataset Upload',
+        import_type: 'CSV',
+        filename: 'llps.csv',
+        status: 'COMPLETED',
+        total_records: 1,
+        inserted_records: 1,
+        updated_records: 0,
+        skipped_records: 0,
+        failed_records: 0,
+        rejected_count: 0,
+      },
     });
     api.getCompanies.mockResolvedValue({
       success: true,
@@ -199,7 +244,9 @@ describe('CIN & LLPIN Checker App integration', () => {
 
     expect(await screen.findByText(/API & DB Connected/i)).toBeInTheDocument();
     expect(await screen.findByText('Imported Companies')).toBeInTheDocument();
+    expect(screen.getByText('Imported LLPs')).toBeInTheDocument();
     expect(screen.getByText('Gujarat')).toBeInTheDocument();
+    expect(screen.getByText('ROC Chennai')).toBeInTheDocument();
 
     // Checker flow
     await user.click(screen.getByRole('link', { name: /Open Bulk Checker/i }));
@@ -224,12 +271,36 @@ describe('CIN & LLPIN Checker App integration', () => {
     expect(await screen.findByText('EMSGLOB TECHNOLOGIES PRIVATE LIMITED')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /Limited Liability Partnerships/i }));
-    expect(await screen.findByText(/No LLP records are imported yet/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No LLP records match your filters or none are imported yet/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^District$/i)).toBeInTheDocument();
 
     // Datasets flow
     await user.click(screen.getByRole('link', { name: /^Datasets$/i }));
     expect(await screen.findByText(/Dataset Import History/i)).toBeInTheDocument();
-  });
+  }, 15000);
+
+  it('previews uploaded LLP file, maps columns, and shows live stats on Datasets page', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/datasets');
+    const { container } = render(<App />);
+
+    expect(await screen.findByText(/Dataset Import History/i)).toBeInTheDocument();
+    expect(await screen.findByText(/25,259/)).toBeInTheDocument();
+
+    const csvFile = new File(['LLPin,LLP Name,Company District\nAAZ-1111,Sample LLP,Chennai\n'], 'llps.csv', {
+      type: 'text/csv',
+    });
+    const fileInput = container.querySelector('input[type="file"]');
+    expect(fileInput).not.toBeNull();
+    await user.upload(fileInput, csvFile);
+
+    await waitFor(() => {
+      expect(api.previewDatasetFile).toHaveBeenCalled();
+    });
+    expect(await screen.findByText(/File Preview & Column Mapping/i)).toBeInTheDocument();
+  }, 15000);
 
   it('renders NotFound page for unknown routes', async () => {
     window.history.pushState({}, '', '/non-existent-route');

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS dataset_imports (
     imported_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     status VARCHAR(50) NOT NULL,
     error_summary JSON,
+    rejected_rows JSON,
     source_id BIGINT REFERENCES data_sources(id) ON DELETE SET NULL
 );
 
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS llps (
     llp_status VARCHAR(100),
     incorporation_date DATE,
     registered_state VARCHAR(100),
+    district VARCHAR(100),
     roc_code VARCHAR(100),
     registered_office_address TEXT,
     obligation_of_contribution NUMERIC(20, 2),
@@ -92,6 +94,8 @@ CREATE INDEX IF NOT EXISTS idx_llps_llpin ON llps (llpin);
 CREATE INDEX IF NOT EXISTS idx_llps_llp_name ON llps (llp_name);
 CREATE INDEX IF NOT EXISTS idx_llps_llp_status ON llps (llp_status);
 CREATE INDEX IF NOT EXISTS idx_llps_registered_state ON llps (registered_state);
+CREATE INDEX IF NOT EXISTS idx_llps_district ON llps (district);
+CREATE INDEX IF NOT EXISTS idx_llps_roc_code ON llps (roc_code);
 CREATE INDEX IF NOT EXISTS idx_llps_source_id ON llps (source_id);
 
 CREATE INDEX IF NOT EXISTS idx_dataset_imports_source_id ON dataset_imports (source_id);

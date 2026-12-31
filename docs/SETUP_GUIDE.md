@@ -41,6 +41,9 @@ Configure `backend\.env` (never commit `.env`):
 - `DATA_GOV_API_KEY`: your `data.gov.in` API key
 - `DATA_GOV_API_BASE_URL`: `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a`
 - `ADMIN_IMPORT_TOKEN`: optional secret token protecting `/api/v1/import/*` (required in production)
+- `MAX_UPLOAD_FILE_BYTES`: max upload size per CSV/XLSX dataset file (default `26214400` = 25 MB)
+- `MAX_CONTENT_LENGTH`: Flask multipart request cap including headers/mapping JSON (default `27262976` = 26 MB)
+- `MAX_UPLOAD_ROWS`: max parsed dataset rows per upload (default `100000`)
 
 Apply migrations and start Flask:
 
@@ -74,7 +77,7 @@ Open `http://localhost:5173`.
 ## 5. Tests & Production Build
 
 ```powershell
-# Backend tests (45 tests including live PostgreSQL reads and isolated rollback writes)
+# Backend tests (48 tests including live PostgreSQL reads and isolated rollback writes)
 cd backend
 .\venv\Scripts\pytest -v
 

@@ -1,15 +1,40 @@
-from flask import Blueprint, current_app, jsonify, request
+import json
+
+from flask import Blueprint, Response, current_app, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.schemas.response import build_error_response
 from app.services.company_import_service import import_companies_from_api, import_companies_from_rows
 from app.services.data_gov_client import DataGovApiError
-from app.services.file_parser import FileParseError, parse_uploaded_dataset
+from app.services.file_parser import (
+    DEFAULT_MAX_UPLOAD_ROWS,
+    FileParseError,
+    parse_uploaded_dataset,
+    preview_uploaded_dataset,
+)
 from app.services.llp_import_service import import_llps_from_rows
-from app.services.lookup_service import get_dataset_import, list_data_sources, list_dataset_imports
+from app.services.lookup_service import (
+    export_import_rejected_csv,
+    get_dataset_import,
+    list_data_sources,
+    list_dataset_imports,
+)
 from app.utils.auth import require_admin_access
 
 imports_bp = Blueprint("imports", __name__, url_prefix="/api/v1")
+
+
+def _parse_column_mapping_form_field() -> dict[str, str] | None:
+    raw = (request.form.get("column_mapping") or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except ValueError as exc:
+        raise FileParseError("column_mapping must be valid JSON.") from exc
+    if not isinstance(parsed, dict):
+        raise FileParseError("column_mapping must be a JSON object.")
+    return {str(k): str(v) for k, v in parsed.items() if v}
 
 
 @imports_bp.get("/imports")
@@ -56,6 +81,37 @@ def get_import_detail(import_id: int):
     return jsonify({"success": True, "import_record": record}), 200
 
 
+@imports_bp.get("/imports/<int:import_id>/errors/export")
+def download_import_rejected_report(import_id: int):
+    """Download rejected/failed records for a dataset import as CSV."""
+    try:
+        csv_text = export_import_rejected_csv(import_id)
+    except SQLAlchemyError:
+        current_app.logger.exception("Database query failed while exporting import error report")
+        payload, code = build_error_response(
+            "DATABASE_UNAVAILABLE",
+            "Unable to export rejected-record report.",
+            503,
+        )
+        return jsonify(payload), code
+
+    if csv_text is None:
+        payload, code = build_error_response(
+            "IMPORT_NOT_FOUND",
+            f"No dataset import record found with ID {import_id}.",
+            404,
+        )
+        return jsonify(payload), code
+
+    return Response(
+        "\ufeff" + csv_text,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename=import-{import_id}-rejected-records.csv"
+        },
+    )
+
+
 @imports_bp.get("/sources")
 def get_sources():
     """Return configured/imported dataset sources and record counts."""
@@ -71,6 +127,39 @@ def get_sources():
         return jsonify(payload), code
 
     return jsonify({"success": True, "sources": sources}), 200
+
+
+@imports_bp.post("/import/preview")
+@require_admin_access
+def preview_dataset_file():
+    """Inspect uploaded CSV/XLSX headers, sample rows, row count, and auto column mapping."""
+    if "file" not in request.files:
+        payload, code = build_error_response(
+            "MISSING_FILE",
+            "Preview request must include a multipart 'file' field (.csv or .xlsx).",
+            400,
+        )
+        return jsonify(payload), code
+
+    dataset_kind = (request.form.get("dataset_kind") or "llp").strip().lower()
+    if dataset_kind not in ("llp", "company"):
+        dataset_kind = "llp"
+
+    max_bytes = int(current_app.config.get("MAX_UPLOAD_FILE_BYTES", 25 * 1024 * 1024))
+    max_rows = int(current_app.config.get("MAX_UPLOAD_ROWS", DEFAULT_MAX_UPLOAD_ROWS))
+
+    try:
+        preview = preview_uploaded_dataset(
+            request.files["file"],
+            max_bytes=max_bytes,
+            dataset_kind=dataset_kind,
+            max_rows=max_rows,
+        )
+    except FileParseError as exc:
+        payload, code = build_error_response("INVALID_DATASET_FILE", str(exc), 400)
+        return jsonify(payload), code
+
+    return jsonify({"success": True, **preview}), 200
 
 
 @imports_bp.post("/import/company-master")
@@ -148,10 +237,19 @@ def upload_companies_dataset():
         )
         return jsonify(payload), code
 
-    max_bytes = int(current_app.config.get("MAX_UPLOAD_FILE_BYTES", 5 * 1024 * 1024))
+    max_bytes = int(current_app.config.get("MAX_UPLOAD_FILE_BYTES", 25 * 1024 * 1024))
+    max_rows = int(current_app.config.get("MAX_UPLOAD_ROWS", DEFAULT_MAX_UPLOAD_ROWS))
     try:
-        filename, import_type, rows = parse_uploaded_dataset(request.files["file"], max_bytes)
-        summary = import_companies_from_rows(rows, filename=filename, import_type=import_type)
+        column_mapping = _parse_column_mapping_form_field()
+        filename, import_type, rows = parse_uploaded_dataset(
+            request.files["file"], max_bytes=max_bytes, max_rows=max_rows
+        )
+        summary = import_companies_from_rows(
+            rows,
+            filename=filename,
+            import_type=import_type,
+            column_mapping=column_mapping,
+        )
     except FileParseError as exc:
         payload, code = build_error_response("INVALID_DATASET_FILE", str(exc), 400)
         return jsonify(payload), code
@@ -179,10 +277,19 @@ def upload_llps_dataset():
         )
         return jsonify(payload), code
 
-    max_bytes = int(current_app.config.get("MAX_UPLOAD_FILE_BYTES", 5 * 1024 * 1024))
+    max_bytes = int(current_app.config.get("MAX_UPLOAD_FILE_BYTES", 25 * 1024 * 1024))
+    max_rows = int(current_app.config.get("MAX_UPLOAD_ROWS", DEFAULT_MAX_UPLOAD_ROWS))
     try:
-        filename, import_type, rows = parse_uploaded_dataset(request.files["file"], max_bytes)
-        summary = import_llps_from_rows(rows, filename=filename, import_type=import_type)
+        column_mapping = _parse_column_mapping_form_field()
+        filename, import_type, rows = parse_uploaded_dataset(
+            request.files["file"], max_bytes=max_bytes, max_rows=max_rows
+        )
+        summary = import_llps_from_rows(
+            rows,
+            filename=filename,
+            import_type=import_type,
+            column_mapping=column_mapping,
+        )
     except FileParseError as exc:
         payload, code = build_error_response("INVALID_DATASET_FILE", str(exc), 400)
         return jsonify(payload), code

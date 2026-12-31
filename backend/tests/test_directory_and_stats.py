@@ -91,3 +91,42 @@ def test_imports_history_and_sources_routes(client, monkeypatch):
     sources = client.get("/api/v1/sources")
     assert sources.status_code == 200
     assert sources.get_json()["sources"][0]["company_count"] == 10
+
+
+def test_import_preview_and_rejected_csv_download_routes(client, monkeypatch):
+    monkeypatch.setattr(
+        imports_route,
+        "preview_uploaded_dataset",
+        lambda *_args, **_kwargs: {
+            "filename": "llps.csv",
+            "import_type": "CSV",
+            "file_size_bytes": 128,
+            "total_rows": 1,
+            "headers": ["LLPin", "LLP  Name", "Company District"],
+            "sample_rows": [{"LLPin": "AAY-4691", "LLP  Name": "null", "Company District": "Coimbatore"}],
+            "auto_mapping": {"llpin": "LLPin", "llp_name": "LLP  Name", "district": "Company District"},
+            "target_fields": [{"key": "llpin", "label": "LLPIN", "required": True}],
+        },
+    )
+    monkeypatch.setattr(
+        imports_route,
+        "export_import_rejected_csv",
+        lambda import_id: "row_number,identifier,error\r\n2,BAD,Invalid LLPIN\r\n" if import_id == 1 else None,
+    )
+
+    import io
+    preview_res = client.post(
+        "/api/v1/import/preview",
+        data={"file": (io.BytesIO(b"LLPin,LLP  Name\nAAY-4691,null\n"), "llps.csv"), "dataset_kind": "llp"},
+        content_type="multipart/form-data",
+    )
+    assert preview_res.status_code == 200
+    assert preview_res.get_json()["auto_mapping"]["district"] == "Company District"
+
+    err_csv = client.get("/api/v1/imports/1/errors/export")
+    assert err_csv.status_code == 200
+    assert "text/csv" in err_csv.content_type
+    assert "Invalid LLPIN" in err_csv.get_data(as_text=True)
+
+    missing_csv = client.get("/api/v1/imports/999/errors/export")
+    assert missing_csv.status_code == 404

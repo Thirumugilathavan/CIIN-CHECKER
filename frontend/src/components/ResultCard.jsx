@@ -176,9 +176,11 @@ export default function ResultCard({ item }) {
               </div>
             </div>
             <div className="detail-field">
-              <div className="detail-field-label">Registered State &amp; ROC</div>
+              <div className="detail-field-label">Registered State, District &amp; ROC</div>
               <div className="detail-field-value">
-                {[item.record.registered_state, item.record.roc_code].filter(Boolean).join(' · ') || 'Not available'}
+                {[item.record.registered_state, item.record.district, item.record.roc_code]
+                  .filter(Boolean)
+                  .join(' · ') || 'Not available'}
               </div>
             </div>
             <div className="detail-field">

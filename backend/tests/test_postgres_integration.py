@@ -25,6 +25,8 @@ def test_live_postgres_end_to_end_read_flows():
     stats_data = stats.get_json()
     assert stats_data["total_companies"] >= 10
     assert stats_data["active_companies"] >= 1
+    assert stats_data["total_llps"] >= 25259
+    assert stats_data["active_llps"] >= 1
 
     listing = client.get("/api/v1/companies?per_page=5")
     assert listing.status_code == 200
@@ -36,15 +38,34 @@ def test_live_postgres_end_to_end_read_flows():
     assert single.status_code == 200
     assert single.get_json()["database_status"] == "FOUND"
 
+    llp_listing = client.get("/api/v1/llps?per_page=5")
+    assert llp_listing.status_code == 200
+    llp_data = llp_listing.get_json()
+    assert llp_data["pagination"]["total"] >= 25259
+    real_llpin = llp_data["items"][0]["llpin"]
+
+    llp_single = client.get(f"/api/v1/llps/{real_llpin}")
+    assert llp_single.status_code == 200
+    assert llp_single.get_json()["database_status"] == "FOUND"
+
     bulk = client.post(
         "/api/v1/validate",
-        json={"identifiers": [real_cin, "AAA-1234", "INVALID123"]},
+        json={"identifiers": [real_cin, real_llpin, "ZZZ-0000", "INVALID123"]},
     )
     assert bulk.status_code == 200
     bulk_data = bulk.get_json()
     assert bulk_data["results"][0]["database_status"] == "FOUND"
-    assert bulk_data["results"][1]["database_status"] == "NOT_FOUND"
-    assert bulk_data["results"][2]["database_status"] == "NOT_CHECKED"
+    assert bulk_data["results"][1]["database_status"] == "FOUND"
+    assert bulk_data["results"][2]["database_status"] == "NOT_FOUND"
+    assert bulk_data["results"][3]["database_status"] == "NOT_CHECKED"
+
+    export_comp = client.get("/api/v1/companies/export?per_page=10")
+    assert export_comp.status_code == 200
+    assert real_cin in export_comp.get_data(as_text=True)
+
+    export_llp = client.get("/api/v1/llps/export?district=Coimbatore")
+    assert export_llp.status_code == 200
+    assert "text/csv" in export_llp.content_type
 
 
 def test_isolated_rollback_company_and_llp_upsert_without_modifying_real_db(monkeypatch):
@@ -97,8 +118,8 @@ def test_isolated_rollback_company_and_llp_upsert_without_modifying_real_db(monk
 
                 llp_res = import_llps_from_rows(
                     [
-                        {"llpin": "zzq9999", "llp_name": "ISOLATED LLP ONE", "llp_status": "Active"},
-                        {"llpin": "ZZQ-9999", "llp_name": "ISOLATED LLP ONE", "llp_status": "Active"},
+                        {"llpin": "zzq9999", "llp_name": "ISOLATED LLP ONE", "llp_status": "Active", "district": "Chennai"},
+                        {"llpin": "ZZQ-9999", "llp_name": "ISOLATED LLP ONE", "llp_status": "Active", "district": "Chennai"},
                         {"llpin": "BAD", "llp_name": "BAD LLP"},
                     ],
                     filename="llps.csv",
@@ -107,6 +128,21 @@ def test_isolated_rollback_company_and_llp_upsert_without_modifying_real_db(monk
                 assert llp_res["import_record"]["inserted_records"] == 1
                 assert llp_res["import_record"]["skipped_records"] == 1
                 assert llp_res["import_record"]["failed_records"] == 1
+
+                # Re-import with blank district & status must preserve existing non-null fields and skip unchanged row
+                llp_retry = import_llps_from_rows(
+                    [
+                        {"llpin": "ZZQ-9999", "llp_name": "ISOLATED LLP ONE", "llp_status": "", "district": ""},
+                    ],
+                    filename="llps-retry.csv",
+                    import_type="CSV",
+                )
+                assert llp_retry["import_record"]["inserted_records"] == 0
+                assert llp_retry["import_record"]["updated_records"] == 0
+                assert llp_retry["import_record"]["skipped_records"] == 1
+                saved_llp = isolated_session.query(LLP).filter_by(llpin="ZZQ-9999").one()
+                assert saved_llp.district == "Chennai"
+                assert saved_llp.llp_status == "Active"
             finally:
                 isolated_session.remove()
                 outer_tx.rollback()

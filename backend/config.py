@@ -59,8 +59,9 @@ class BaseConfig:
         "https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a",
     )
     ADMIN_IMPORT_TOKEN = os.getenv("ADMIN_IMPORT_TOKEN", "")
-    MAX_UPLOAD_FILE_BYTES = _parse_int_env("MAX_UPLOAD_FILE_BYTES", 5 * 1024 * 1024)  # 5 MB
-    MAX_CONTENT_LENGTH = _parse_int_env("MAX_CONTENT_LENGTH", 6 * 1024 * 1024)  # 6 MB for CSV/XLSX uploads
+    MAX_UPLOAD_FILE_BYTES = _parse_int_env("MAX_UPLOAD_FILE_BYTES", 25 * 1024 * 1024)  # 25 MB
+    MAX_CONTENT_LENGTH = _parse_int_env("MAX_CONTENT_LENGTH", 26 * 1024 * 1024)  # 26 MB multipart headroom
+    MAX_UPLOAD_ROWS = _parse_int_env("MAX_UPLOAD_ROWS", 100000)
 
 
 class DevelopmentConfig(BaseConfig):

@@ -16,9 +16,17 @@ def get_llps():
     q = (request.args.get("q") or "").strip()
     status = (request.args.get("status") or "").strip()
     state = (request.args.get("state") or "").strip()
+    district = (request.args.get("district") or "").strip()
 
     try:
-        data = list_llps(page=page, per_page=per_page, q=q, status=status, state=state)
+        data = list_llps(
+            page=page,
+            per_page=per_page,
+            q=q,
+            status=status,
+            state=state,
+            district=district,
+        )
     except SQLAlchemyError:
         current_app.logger.exception("Database query failed while listing LLPs")
         payload, code = build_error_response(
@@ -37,9 +45,10 @@ def download_llps_csv():
     q = (request.args.get("q") or "").strip()
     status = (request.args.get("status") or "").strip()
     state = (request.args.get("state") or "").strip()
+    district = (request.args.get("district") or "").strip()
 
     try:
-        csv_text = export_llps_csv(q=q, status=status, state=state)
+        csv_text = export_llps_csv(q=q, status=status, state=state, district=district)
     except SQLAlchemyError:
         current_app.logger.exception("Database query failed while exporting LLPs")
         payload, code = build_error_response(

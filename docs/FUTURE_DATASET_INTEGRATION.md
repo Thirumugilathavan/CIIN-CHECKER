@@ -14,11 +14,11 @@
 ## 2. LLP Master Data (`mcacdm.nic.in` Manual Export + CSV/XLSX Upload)
 
 - **Investigation Finding:** Official MCA Corporate Data Management LLP Master Details (`https://mcacdm.nic.in/company-master-details` → *LLP Master Details* tab) are served behind an interactive CAPTCHA export form (`captcha.php?context=llp`) with no unauthenticated public REST API.
-- **Supported Workflow:** Download the official LLP `.csv` or `.xlsx` file manually from MCA CDM (or `data.gov.in`), then upload it through the **Datasets** page (`POST /api/v1/import/llps/upload`).
-- **Supported Column Headers (Case-Insensitive):**
-  - Required: `LLPIN` (or `LLP Identification Number`, `LLP No`), `LLP Name` (or `LLPName`, `Entity Name`)
-  - Optional: `LLP Status` (`Status`), `Incorporation Date` (`Date of Incorporation`), `State` (`Registered State`), `ROC` (`ROC Code`), `Registered Office Address` (`Address`), `Obligation of Contribution`, `Number of Partners`, `Number of Designated Partners`, `Industrial Activity`
-- **Validation & Deduplication:** Normalizes LLPINs via `validate_llpin()`, skips in-file duplicates, logs invalid rows into `dataset_imports.error_summary`, and upserts by `llpin`.
+- **Supported Workflow:** Download the official LLP `.csv` or `.xlsx` file manually from MCA CDM (or `data.gov.in`), preview headers/rows via `POST /api/v1/import/preview` (with automatic & manual column mapping), and upload via **Datasets** (`POST /api/v1/import/llps/upload`, configurable up to 25 MB / 100,000 rows by default).
+- **Supported Column Headers (Case-Insensitive, Extra-Space Normalized):**
+  - Required: `LLPIN` (`LLPin`, `LLP Identification Number`, `LLP No`)
+  - Mapped MCA & Extended Fields: `LLP Name` (`LLP  Name`, nullable for sparse records where MCA reports `"null"`), `Company Registration Date` (`Incorporation Date`, `Date of Incorporation`), `Company ROC` (`ROC`, `ROC Code`), `Company State` (`State`, `Registered State`), `Company District` (`District`), `Company Status` (`LLP Status`, `Status`), `Company Industrial Classification` (`Industrial Activity`), `Company Address` (`Registered Office Address`, `Address`), `Obligation of Contribution`, `Number of Partners`, `Number of Designated Partners`.
+- **Non-Destructive Upsert & Error Reporting:** Normalizes LLPINs via `validate_llpin()`, skips unchanged duplicate rows on re-import, preserves existing valid database fields when incoming cells are blank/null, commits in 500-row batches with savepoint isolation, and exports failed rows via `GET /api/v1/imports/<id>/errors/export`.
 
 ---
 

@@ -16,7 +16,8 @@ class LLP(db.Model):
     llp_status = db.Column(db.String(100), nullable=True, index=True)
     incorporation_date = db.Column(db.Date, nullable=True)
     registered_state = db.Column(db.String(100), nullable=True, index=True)
-    roc_code = db.Column(db.String(100), nullable=True)
+    district = db.Column(db.String(100), nullable=True, index=True)
+    roc_code = db.Column(db.String(100), nullable=True, index=True)
     registered_office_address = db.Column(db.Text, nullable=True)
     obligation_of_contribution = db.Column(db.Numeric(20, 2), nullable=True)
     number_of_partners = db.Column(db.Integer, nullable=True)
@@ -47,6 +48,7 @@ class LLP(db.Model):
                 self.incorporation_date.isoformat() if self.incorporation_date else None
             ),
             "registered_state": self.registered_state,
+            "district": self.district,
             "roc_code": self.roc_code,
             "registered_office_address": self.registered_office_address,
             "obligation_of_contribution": (

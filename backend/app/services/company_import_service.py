@@ -1,10 +1,9 @@
-"""Company master data normalization, deduplication, and PostgreSQL upsert pipeline."""
+"""Company master data normalization, deduplication, and non-destructive PostgreSQL upsert pipeline."""
 
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
-import re
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,6 +12,7 @@ from app.extensions import db
 from app.models import Company, DataSource, DatasetImport
 from app.services.cin_validator import validate_cin
 from app.services.data_gov_client import DATA_COVERAGE_NOTE, DataGovApiError, fetch_company_master_page
+from app.services.file_parser import apply_column_mapping
 from app.utils.state_codes import get_state_info
 
 DATA_GOV_SOURCE_NAME = "data.gov.in — RoC-wise Company Master Data"
@@ -20,6 +20,25 @@ DATA_GOV_RESOURCE_URL = "https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82a
 MANUAL_COMPANY_SOURCE_NAME = "Manual Company Dataset Upload"
 
 NULL_SENTINELS = {"", "na", "n/a", "null", "none", "-", "--"}
+COMPANY_COMPARE_FIELDS = (
+    "company_name",
+    "company_status",
+    "listing_status",
+    "company_class",
+    "company_category",
+    "company_subcategory",
+    "incorporation_date",
+    "registration_year",
+    "state_code",
+    "registered_state",
+    "roc_code",
+    "authorized_capital",
+    "paid_up_capital",
+    "registered_office_address",
+    "indian_foreign_company",
+    "nic_code",
+    "industrial_classification",
+)
 
 
 def _clean_text(val: Any, max_len: int | None = None) -> str | None:
@@ -69,7 +88,6 @@ def _parse_date(val: Any) -> date | None:
 
 
 def _normalize_state_fields(cin: str, raw_state: str | None) -> tuple[str | None, str | None]:
-    """Extract 2-letter state_code safely and normalize registered_state name."""
     cin_state = cin[6:8] if len(cin) == 21 and cin[6:8].isalpha() else None
     state_info = get_state_info(cin_state) if cin_state else None
     state_code = cin_state if (state_info or (cin_state and len(cin_state) == 2)) else None
@@ -135,6 +153,7 @@ def normalize_company_record(raw_row: dict[str, Any]) -> tuple[dict[str, Any] | 
         "CompanyStateCode",
         "companystatecode",
         "registered_state",
+        "company_state",
         "state",
         "state_name",
     )
@@ -144,7 +163,6 @@ def normalize_company_record(raw_row: dict[str, Any]) -> tuple[dict[str, Any] | 
     if raw_nic is None and cin_validation["decoded"]:
         raw_nic = cin_validation["decoded"]["industry_code"]
 
-    # JSON-safe copy of source payload
     safe_raw = {
         str(k): (v.isoformat() if isinstance(v, (date, datetime)) else (str(v) if v is not None else None))
         for k, v in raw_row.items()
@@ -184,7 +202,7 @@ def normalize_company_record(raw_row: dict[str, Any]) -> tuple[dict[str, Any] | 
         "state_code": state_code,
         "registered_state": registered_state,
         "roc_code": _clean_text(
-            _get_field(raw_row, "CompanyROCcode", "companyroccode", "roc_code", "roc"),
+            _get_field(raw_row, "CompanyROCcode", "companyroccode", "roc_code", "company_roc", "roc"),
             100,
         ),
         "authorized_capital": _parse_decimal(
@@ -198,6 +216,7 @@ def normalize_company_record(raw_row: dict[str, Any]) -> tuple[dict[str, Any] | 
                 raw_row,
                 "Registered_Office_Address",
                 "registered_office_address",
+                "company_address",
                 "address",
             )
         ),
@@ -243,23 +262,60 @@ def _get_or_create_source(
     return source
 
 
+def _upsert_non_destructive_company(
+    existing: Company,
+    rec: dict[str, Any],
+    source_id: int,
+    now: datetime,
+) -> bool:
+    """Update only non-null incoming fields that differ; preserve existing non-null DB fields."""
+    changed = False
+    for field in COMPANY_COMPARE_FIELDS:
+        incoming = rec.get(field)
+        if incoming is None:
+            continue
+        if getattr(existing, field) != incoming:
+            setattr(existing, field, incoming)
+            changed = True
+
+    if changed:
+        existing.raw_source_data = rec["raw_source_data"]
+        existing.source_id = source_id
+        existing.last_verified_at = now
+        existing.updated_at = now
+    return changed
+
+
 def _upsert_company_batch(
     rows: list[dict[str, Any]],
     source_id: int,
     seen_cins_in_import: set[str],
     sample_errors: list[dict[str, Any]],
+    rejected_rows: list[dict[str, Any]],
+    row_offset: int = 0,
 ) -> dict[str, int]:
-    """Normalize and upsert a batch of company records inside PostgreSQL."""
+    """Normalize and non-destructively upsert a batch of company records inside PostgreSQL."""
     now = datetime.now(timezone.utc)
     counts = {"inserted": 0, "updated": 0, "skipped": 0, "failed": 0}
-    valid_records: list[dict[str, Any]] = []
+    valid_records: list[tuple[int, dict[str, Any]]] = []
 
     for idx, raw_row in enumerate(rows, start=1):
+        row_num = row_offset + idx
         normalized, err = normalize_company_record(raw_row)
         if err or normalized is None:
             counts["failed"] += 1
+            raw_cin = str(_get_field(raw_row, "CIN", "cin", "corporate_identification_number") or "").strip()
             if len(sample_errors) < 25:
-                sample_errors.append({"row": idx, "reason": err or "Invalid record"})
+                sample_errors.append({"row": row_num, "cin": raw_cin, "reason": err or "Invalid record"})
+            if len(rejected_rows) < 500:
+                rejected_rows.append(
+                    {
+                        "row": row_num,
+                        "identifier": raw_cin,
+                        "reason": err or "Invalid record",
+                        "raw": {str(k): ("" if v is None else str(v)) for k, v in raw_row.items()},
+                    }
+                )
             continue
 
         cin = normalized["cin"]
@@ -268,42 +324,63 @@ def _upsert_company_batch(
             continue
 
         seen_cins_in_import.add(cin)
-        valid_records.append(normalized)
+        valid_records.append((row_num, normalized))
 
     if not valid_records:
         return counts
 
-    cins = [rec["cin"] for rec in valid_records]
+    cins = [rec["cin"] for _, rec in valid_records]
     existing_map = {
         row.cin: row
         for row in db.session.query(Company).filter(Company.cin.in_(cins)).all()
     }
 
-    for rec in valid_records:
+    new_objects: list[Company] = []
+    for _, rec in valid_records:
         cin = rec["cin"]
-        try:
-            with db.session.begin_nested():
-                existing = existing_map.get(cin)
-                if existing is not None:
-                    for key, value in rec.items():
-                        setattr(existing, key, value)
-                    existing.source_id = source_id
-                    existing.last_verified_at = now
-                    existing.updated_at = now
-                    counts["updated"] += 1
-                else:
-                    company = Company(
-                        **rec,
-                        source_id=source_id,
-                        last_verified_at=now,
+        existing = existing_map.get(cin)
+        if existing is not None:
+            if _upsert_non_destructive_company(existing, rec, source_id, now):
+                counts["updated"] += 1
+            else:
+                counts["skipped"] += 1
+        else:
+            company = Company(**rec, source_id=source_id, last_verified_at=now)
+            new_objects.append(company)
+            existing_map[cin] = company
+            counts["inserted"] += 1
+
+    if new_objects:
+        db.session.add_all(new_objects)
+
+    try:
+        db.session.flush()
+    except SQLAlchemyError:
+        db.session.rollback()
+        counts["inserted"] = 0
+        counts["updated"] = 0
+        counts["skipped"] = 0
+        for row_num, rec in valid_records:
+            cin = rec["cin"]
+            try:
+                with db.session.begin_nested():
+                    existing = db.session.query(Company).filter(Company.cin == cin).first()
+                    if existing is not None:
+                        if _upsert_non_destructive_company(existing, rec, source_id, now):
+                            counts["updated"] += 1
+                        else:
+                            counts["skipped"] += 1
+                    else:
+                        db.session.add(Company(**rec, source_id=source_id, last_verified_at=now))
+                        counts["inserted"] += 1
+            except SQLAlchemyError as exc:
+                counts["failed"] += 1
+                if len(sample_errors) < 25:
+                    sample_errors.append({"row": row_num, "cin": cin, "reason": f"Database error: {type(exc).__name__}"})
+                if len(rejected_rows) < 500:
+                    rejected_rows.append(
+                        {"row": row_num, "identifier": cin, "reason": f"Database error: {type(exc).__name__}", "raw": {}}
                     )
-                    db.session.add(company)
-                    counts["inserted"] += 1
-                db.session.flush()
-        except SQLAlchemyError as exc:
-            counts["failed"] += 1
-            if len(sample_errors) < 25:
-                sample_errors.append({"cin": cin, "reason": f"Database error: {type(exc).__name__}"})
 
     return counts
 
@@ -345,6 +422,7 @@ def import_companies_from_api(
 
     seen_cins: set[str] = set()
     sample_errors: list[dict[str, Any]] = []
+    rejected_rows: list[dict[str, Any]] = []
     api_total_available = None
     api_updated_date = None
     fetched_total = 0
@@ -362,8 +440,15 @@ def import_companies_from_api(
             if not records:
                 break
 
+            batch_counts = _upsert_company_batch(
+                records,
+                source.id,
+                seen_cins,
+                sample_errors,
+                rejected_rows,
+                row_offset=fetched_total,
+            )
             fetched_total += len(records)
-            batch_counts = _upsert_company_batch(records, source.id, seen_cins, sample_errors)
 
             import_log.total_records = fetched_total
             import_log.inserted_records += batch_counts["inserted"]
@@ -382,11 +467,13 @@ def import_companies_from_api(
         source.last_synced_at = now
         import_log.completed_at = now
         import_log.imported_at = now
-        import_log.status = (
-            "PARTIAL"
-            if import_log.failed_records > 0 and (import_log.inserted_records + import_log.updated_records) > 0
-            else ("FAILED" if import_log.failed_records > 0 and fetched_total == import_log.failed_records else "COMPLETED")
-        )
+        succeeded = import_log.inserted_records + import_log.updated_records + import_log.skipped_records
+        if import_log.failed_records == 0:
+            import_log.status = "COMPLETED"
+        elif succeeded > 0:
+            import_log.status = "PARTIAL"
+        else:
+            import_log.status = "FAILED"
         import_log.error_summary = {
             "sample_errors": sample_errors,
             "last_offset": current_offset,
@@ -394,6 +481,7 @@ def import_companies_from_api(
             "api_total_available": api_total_available,
             "coverage_note": DATA_COVERAGE_NOTE,
         }
+        import_log.rejected_rows = rejected_rows if rejected_rows else None
         db.session.commit()
 
         return {
@@ -413,12 +501,19 @@ def import_companies_from_api(
             "resume_offset": current_offset,
             "sample_errors": sample_errors,
         }
+        import_log.rejected_rows = rejected_rows if rejected_rows else None
         db.session.commit()
         raise
 
 
-def import_companies_from_rows(rows: list[dict[str, Any]], filename: str, import_type: str) -> dict[str, Any]:
+def import_companies_from_rows(
+    rows: list[dict[str, Any]],
+    filename: str,
+    import_type: str,
+    column_mapping: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Import normalized CSV or XLSX company rows into PostgreSQL."""
+    mapped_rows = apply_column_mapping(rows, column_mapping)
     started_at = datetime.now(timezone.utc)
     source = _get_or_create_source(
         MANUAL_COMPANY_SOURCE_NAME,
@@ -432,7 +527,7 @@ def import_companies_from_rows(rows: list[dict[str, Any]], filename: str, import
         import_type=import_type,
         filename=filename[:255],
         started_at=started_at,
-        total_records=len(rows),
+        total_records=len(mapped_rows),
         inserted_records=0,
         updated_records=0,
         skipped_records=0,
@@ -441,25 +536,34 @@ def import_companies_from_rows(rows: list[dict[str, Any]], filename: str, import
         source_id=source.id,
     )
     db.session.add(import_log)
-    db.session.flush()
+    db.session.commit()
 
     seen_cins: set[str] = set()
     sample_errors: list[dict[str, Any]] = []
-    chunk_size = 250
+    rejected_rows: list[dict[str, Any]] = []
+    chunk_size = 500
 
-    for start in range(0, len(rows), chunk_size):
-        chunk = rows[start : start + chunk_size]
-        counts = _upsert_company_batch(chunk, source.id, seen_cins, sample_errors)
+    for start in range(0, len(mapped_rows), chunk_size):
+        chunk = mapped_rows[start : start + chunk_size]
+        counts = _upsert_company_batch(
+            chunk,
+            source.id,
+            seen_cins,
+            sample_errors,
+            rejected_rows,
+            row_offset=start,
+        )
         import_log.inserted_records += counts["inserted"]
         import_log.updated_records += counts["updated"]
         import_log.skipped_records += counts["skipped"]
         import_log.failed_records += counts["failed"]
+        db.session.commit()
 
     now = datetime.now(timezone.utc)
     source.last_synced_at = now
     import_log.completed_at = now
     import_log.imported_at = now
-    succeeded = import_log.inserted_records + import_log.updated_records
+    succeeded = import_log.inserted_records + import_log.updated_records + import_log.skipped_records
     if import_log.failed_records == 0:
         import_log.status = "COMPLETED"
     elif succeeded > 0:
@@ -467,6 +571,7 @@ def import_companies_from_rows(rows: list[dict[str, Any]], filename: str, import
     else:
         import_log.status = "FAILED"
     import_log.error_summary = {"sample_errors": sample_errors} if sample_errors else None
+    import_log.rejected_rows = rejected_rows if rejected_rows else None
 
     db.session.commit()
     return {"import_record": import_log.to_dict()}

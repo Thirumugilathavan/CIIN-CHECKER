@@ -60,8 +60,8 @@ Validates mixed CIN/LLPIN/unknown inputs and runs batched `IN` queries against `
 
 ## 4. LLPs Endpoints
 
-- **`GET /api/v1/llps`**: Paginated LLP listing with search & filters (`page`, `per_page`, `q`, `status`, `state`).
-- **`GET /api/v1/llps/export`**: Downloads filtered LLP records from PostgreSQL as formula-safe CSV.
+- **`GET /api/v1/llps`**: Paginated LLP listing with search & filters (`page`, `per_page`, `q`, `status`, `state`, `district`).
+- **`GET /api/v1/llps/export`**: Downloads filtered LLP records from PostgreSQL as formula-safe CSV (includes `District` and `Industrial Classification`).
 - **`GET /api/v1/llps/<llpin>`**: Validates/normalizes LLPIN (`AAA-1234`) and returns LLP record (`200` if `FOUND`, `404` if `NOT_FOUND`).
 
 ---
@@ -73,8 +73,10 @@ Validates mixed CIN/LLPIN/unknown inputs and runs batched `IN` queries against `
 Returns live PostgreSQL-derived counts and distributions:
 - `total_companies`, `total_llps`, `total_records`
 - `active_companies`, `inactive_or_other_companies`
+- `active_llps`, `inactive_or_other_llps`
 - `company_status_distribution`, `llp_status_distribution`
-- `company_categories`, `company_classes`, `state_distribution`
+- `company_categories`, `company_classes`, `state_distribution`, `company_roc_distribution`
+- `llp_state_distribution`, `llp_roc_distribution`
 - `data_sources`, `recent_imports`, `import_summary`, `last_import`, `last_import_date`
 - `dataset_coverage_note`
 
@@ -83,8 +85,9 @@ Returns live PostgreSQL-derived counts and distributions:
 ## 6. Dataset Sources, Import History & Admin Import Endpoints
 
 - **`GET /api/v1/sources`**: Lists all `data_sources` with `company_count` and `llp_count`.
-- **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`).
-- **`GET /api/v1/imports/<id>`**: Detailed import record including `error_summary`.
+- **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`), including `rejected_count`.
+- **`GET /api/v1/imports/<id>`**: Detailed import record including `error_summary` and `rejected_count`.
+- **`GET /api/v1/imports/<id>/errors/export`**: Downloads failed/rejected rows for an import run as formula-safe CSV (`row_number`, `identifier`, `error`, `raw_data`).
 
 ### Protected Administrative Import Endpoints
 
@@ -95,7 +98,9 @@ Protected by `require_admin_access`:
 1. **`POST /api/v1/import/company-master`**
    - Body: `{ "limit": 10, "page_size": 10, "offset": 0 }` (`limit` and `page_size` capped at `1..100`).
    - Fetches from `data.gov.in` using server-side `DATA_GOV_API_KEY` + `User-Agent: CIN-LLPIN-Checker/1.0`, normalizes all 16 fields, deduplicates, upserts by CIN, and records a `DatasetImport` log.
-2. **`POST /api/v1/import/companies/upload`**
-   - Multipart form upload (`file`: `.csv` or `.xlsx`, max 5 MB, max 5,000 rows).
-3. **`POST /api/v1/import/llps/upload`**
-   - Multipart form upload (`file`: `.csv` or `.xlsx`, max 5 MB, max 5,000 rows) for MCA CDM / manual LLP datasets.
+2. **`POST /api/v1/import/preview`**
+   - Multipart form upload (`file`: `.csv` or `.xlsx`, `dataset_kind`: `llp` | `company`). Returns `headers`, first 5 `sample_rows`, `total_rows`, `auto_mapping`, and `target_fields` for manual column mapping review before import.
+3. **`POST /api/v1/import/companies/upload`**
+   - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`).
+4. **`POST /api/v1/import/llps/upload`**
+   - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`) for MCA CDM / manual LLP datasets. Performs non-destructive upserts and preserves existing valid DB fields.

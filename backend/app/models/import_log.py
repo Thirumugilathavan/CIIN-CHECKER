@@ -23,6 +23,7 @@ class DatasetImport(db.Model):
     imported_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     status = db.Column(db.String(50), nullable=False)
     error_summary = db.Column(db.JSON, nullable=True)
+    rejected_rows = db.Column(db.JSON, nullable=True)
     source_id = db.Column(
         db.BigInteger,
         db.ForeignKey("data_sources.id", ondelete="SET NULL"),
@@ -48,6 +49,7 @@ class DatasetImport(db.Model):
             "imported_at": self.imported_at.isoformat() if self.imported_at else None,
             "status": self.status,
             "error_summary": self.error_summary,
+            "rejected_count": len(self.rejected_rows) if isinstance(self.rejected_rows, list) else 0,
             "source_id": self.source_id,
             "source": self.source.to_dict() if self.source else None,
         }
