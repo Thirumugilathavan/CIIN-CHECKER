@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
 import re
@@ -18,11 +19,22 @@ from app.services.data_gov_client import DATA_COVERAGE_NOTE, DataGovApiError, fe
 
 NOT_FOUND_MESSAGE = "No matching record found in the currently available dataset."
 API_NOT_FOUND_MESSAGE = (
-    "No matching record found in the data.gov.in RoC Company Master Data API. "
-    "Note: This does not prove the company does not exist on live MCA portals."
+    "No matching company record was found in the data.gov.in registry snapshot. "
+    "Note: An absent record does not mean a company is unregistered on live MCA portals."
 )
-NOT_CHECKED_MESSAGE = "Database lookup skipped because identifier format is invalid or unknown."
+NOT_CHECKED_MESSAGE = "Lookup skipped because the identifier format is invalid."
 FORMULA_TRIGGER_RE = re.compile(r"^[=+\-@\t\r]")
+
+
+def _friendly_api_error_message(exc: DataGovApiError) -> str:
+    code = getattr(exc, "error_code", "API_UNAVAILABLE")
+    if exc.status_code == 504 or code == "API_TIMEOUT":
+        return "We couldn't retrieve the company information because the official registry service timed out. Please try again shortly."
+    if exc.status_code == 429 or code == "RATE_LIMITED":
+        return "The official data service is receiving too many requests right now. Please wait a few seconds and try again."
+    if code == "UNEXPECTED_API_RESPONSE":
+        return "We received an unexpected response from the official verification service. Please try again shortly."
+    return "We couldn't retrieve the company information right now. Please try again shortly."
 
 
 def check_database_health() -> tuple[bool, dict]:
@@ -58,10 +70,14 @@ def lookup_company_live_or_fallback(normalized_cin: str) -> dict:
         except SQLAlchemyError as db_exc:
             db_fallback_error = type(db_exc).__name__
 
+        friendly_msg = _friendly_api_error_message(exc)
+        err_code = getattr(exc, "error_code", "API_UNAVAILABLE")
+
         if local_record is not None:
             return {
                 "record": local_record,
                 "lookup_source": "LOCAL_FALLBACK",
+                "error_type": err_code,
                 "is_live_api": False,
                 "is_fallback": True,
                 "api_error": str(exc),
@@ -69,28 +85,25 @@ def lookup_company_live_or_fallback(normalized_cin: str) -> dict:
                 "status_code": 200,
                 "coverage_note": DATA_COVERAGE_NOTE,
                 "message": (
-                    f"data.gov.in API unavailable ({exc}). Showing previously saved local PostgreSQL record "
-                    "(fallback snapshot only; may be outdated)."
+                    "The live company verification service is temporarily unavailable. "
+                    "Showing a previously stored local snapshot record, which may be outdated."
                 ),
             }
 
-        http_code = 504 if exc.status_code == 504 else 503
-        msg = (
-            f"Live CIN lookup failed because the data.gov.in API is unavailable ({exc}) "
-            "and no local fallback record exists."
-        )
+        http_code = 429 if exc.status_code == 429 else (504 if exc.status_code == 504 else 503)
         if db_fallback_error:
-            msg += f" (Local fallback also unavailable: {db_fallback_error}.)"
+            friendly_msg = "We couldn't retrieve the company information right now. Please try again shortly."
         return {
             "record": None,
             "lookup_source": "API_ERROR",
+            "error_type": err_code,
             "is_live_api": False,
             "is_fallback": False,
-            "api_error": str(exc),
+            "api_error": friendly_msg,
             "api_updated_date": None,
             "status_code": http_code,
             "coverage_note": DATA_COVERAGE_NOTE,
-            "message": msg,
+            "message": friendly_msg,
         }
 
     if api_res["matched"] and api_res["raw_record"] is not None:
@@ -101,21 +114,20 @@ def lookup_company_live_or_fallback(normalized_cin: str) -> dict:
         return {
             "record": normalized_record,
             "lookup_source": "DATA_GOV_LIVE_API",
+            "error_type": None,
             "is_live_api": True,
             "is_fallback": False,
             "api_error": None,
             "api_updated_date": api_res.get("updated_date"),
             "status_code": 200,
             "coverage_note": api_res.get("coverage_note", DATA_COVERAGE_NOTE),
-            "message": (
-                "Live record retrieved from official data.gov.in RoC Company Master Data API "
-                "(not stored in local database)."
-            ),
+            "message": "Verified via official data.gov.in Company Master Data.",
         }
 
     return {
         "record": None,
         "lookup_source": "DATA_GOV_LIVE_API",
+        "error_type": None,
         "is_live_api": True,
         "is_fallback": False,
         "api_error": None,
@@ -162,14 +174,31 @@ def bulk_lookup_records(
         ):
             local_overflow_map[row.cin.upper()] = row.to_dict()
 
-    for cin in unique_cins[:live_cap]:
-        res = lookup_company_live_or_fallback(cin)
+    live_cins = unique_cins[:live_cap]
+    if len(live_cins) > 1 and current_app:
+        app_obj = current_app._get_current_object()
+
+        def _worker(target_cin: str) -> tuple[str, dict]:
+            with app_obj.app_context():
+                try:
+                    return target_cin, lookup_company_live_or_fallback(target_cin)
+                finally:
+                    db.session.remove()
+
+        with ThreadPoolExecutor(max_workers=min(4, len(live_cins))) as pool:
+            live_results = list(pool.map(_worker, live_cins))
+    else:
+        live_results = [(cin, lookup_company_live_or_fallback(cin)) for cin in live_cins]
+
+    for cin, res in live_results:
         meta = {
             "lookup_source": res["lookup_source"],
+            "error_type": res.get("error_type"),
             "is_live_api": res["is_live_api"],
             "is_fallback": res["is_fallback"],
             "api_error": res.get("api_error"),
             "api_updated_date": res.get("api_updated_date"),
+            "coverage_note": res.get("coverage_note"),
             "message": res["message"],
         }
         if res["record"] is not None:

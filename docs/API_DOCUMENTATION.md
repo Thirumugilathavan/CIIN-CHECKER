@@ -34,19 +34,20 @@ Verifies Flask API availability, PostgreSQL connectivity (`SELECT current_databa
 
 **`POST /api/v1/validate`** (Max **500** identifiers per request)
 
-Validates mixed CIN/LLPIN/unknown inputs and runs batched `IN` queries against `companies` and `llps`.
+Validates mixed CIN/LLPIN/unknown inputs, deduplicates live company lookups concurrently (up to `BULK_VALIDATE_LIVE_CIN_LIMIT=25` unique CINs per request via `ThreadPoolExecutor` against `data.gov.in`, falling back to local snapshot rows on outage), and queries local PostgreSQL `llps` records for LLPINs.
 
 ### Request
 ```json
 {
-  "identifiers": ["U27900GJ2025PTC166696", "AAA-1234", "INVALID123"]
+  "identifiers": ["L17110MH1973PLC019786", "AAY-4691", "INVALID123"]
 }
 ```
 
 ### Statuses Returned per Item
 - `validation_status`: `VALID_FORMAT` | `INVALID_FORMAT` | `UNKNOWN_IDENTIFIER`
-- `database_status`: `FOUND` | `NOT_FOUND` | `NOT_CHECKED`
-- When `NOT_FOUND`, `message` is `"No matching record found in the currently available dataset."`
+- `database_status`: `FOUND` | `NOT_FOUND` | `NOT_CHECKED` | `API_ERROR`
+- `error_type` (on `API_ERROR` / upstream failure): `API_TIMEOUT` | `RATE_LIMITED` | `UNEXPECTED_API_RESPONSE` | `API_UNAVAILABLE` | `API_CONFIG_ERROR`
+- When `NOT_FOUND` on CIN, `message` notes no match was found in the `data.gov.in` snapshot without claiming non-existence on live MCA portals.
 
 ---
 
@@ -85,7 +86,9 @@ Returns live PostgreSQL-derived counts and distributions:
 
 ---
 
-## 6. Dataset Sources, Import History & Admin Import Endpoints
+## 6. Backend Administrative Endpoints (Dataset Sources & Import Operations)
+
+> Note: Administrative dataset management and diagnostics are intentionally kept out of the public React web frontend (`/`, `/bulk`, `/guide`) and retained strictly as protected backend API endpoints.
 
 - **`GET /api/v1/sources`**: Lists all `data_sources` with `company_count` and `llp_count`.
 - **`GET /api/v1/imports`**: Paginated `dataset_imports` history (`page`, `per_page`), including `rejected_count`, `progress_percent`, `current_offset`, and `failed_batches_count`.

@@ -39,6 +39,17 @@ function getRegistrationStatus(item) {
   return item.record.company_status || item.record.llp_status || '';
 }
 
+function getVerificationStatusLabel(item) {
+  if (!item.format_valid) return 'Invalid input';
+  if (item.database_status === 'FOUND') {
+    return item.is_fallback || item.lookup_source === 'LOCAL_FALLBACK'
+      ? 'Verified (Fallback Snapshot)'
+      : 'Verified';
+  }
+  if (item.database_status === 'API_ERROR') return 'Lookup failed';
+  return 'No matching record';
+}
+
 function getStateDisplay(item) {
   if (item.record?.registered_state) {
     return item.record.registered_state;
@@ -86,7 +97,7 @@ function getMessageDisplay(item) {
     parts.push(item.message);
   }
   if (Array.isArray(item.warnings) && item.warnings.length > 0) {
-    parts.push(...item.warnings.map((warn) => `Warning: ${warn.reason}`));
+    parts.push(...item.warnings.map((warn) => `Note: ${warn.reason}`));
   }
   return parts.join(' | ');
 }
@@ -95,15 +106,14 @@ export const CSV_HEADERS = [
   'Original Input',
   'Normalized Identifier',
   'Identifier Type',
-  'Format Validity',
-  'Validation Status',
-  'Database Status',
+  'Format Status',
+  'Verification Status',
   'Company or LLP Name',
   'Registration Status',
   'State',
   'Incorporation Year',
   'Company Type',
-  'Validation Error or Message',
+  'Details / Message',
 ];
 
 export function buildCsvContent(results) {
@@ -114,8 +124,7 @@ export function buildCsvContent(results) {
       item.normalized_identifier ?? '',
       item.identifier_type ?? 'UNKNOWN',
       item.format_valid ? 'Valid' : 'Invalid',
-      item.validation_status ?? 'UNKNOWN_IDENTIFIER',
-      item.database_status ?? 'NOT_CHECKED',
+      getVerificationStatusLabel(item),
       getEntityName(item),
       getRegistrationStatus(item),
       getStateDisplay(item),
@@ -131,7 +140,7 @@ export function buildCsvContent(results) {
 
 export function buildExportFilename(date = new Date()) {
   const isoDay = date.toISOString().slice(0, 10);
-  return `cin-llpin-validation-${isoDay}.csv`;
+  return `company-verification-results-${isoDay}.csv`;
 }
 
 export function exportResultsToCsv(results) {

@@ -44,7 +44,7 @@ Configure `backend\.env` (never commit `.env`):
 - `DATA_GOV_LIVE_LOOKUP_TIMEOUT`: live single-CIN API timeout in seconds (default `15`)
 - `DATA_GOV_LIVE_LOOKUP_RETRIES`: retry attempts for live CIN lookups (default `3`)
 - `DATA_GOV_MIN_INTERVAL_SECONDS`: throttle interval between upstream API requests (default `0.15`)
-- `BULK_VALIDATE_LIVE_CIN_LIMIT`: max unique CINs looked up live per `/api/v1/validate` request (default `15`)
+- `BULK_VALIDATE_LIVE_CIN_LIMIT`: max unique CINs looked up live concurrently per `/api/v1/validate` request (default `25`)
 - `ADMIN_IMPORT_TOKEN`: optional secret token protecting `/api/v1/import/*` (required in production)
 - `MAX_UPLOAD_FILE_BYTES`: max upload size per CSV/XLSX dataset file (default `26214400` = 25 MB)
 - `MAX_CONTENT_LENGTH`: Flask multipart request cap including headers/mapping JSON (default `27262976` = 26 MB)
@@ -82,11 +82,11 @@ Open `http://localhost:5173`.
 ## 5. Tests & Production Build
 
 ```powershell
-# Backend tests (57 tests covering live CIN lookup, disabled bulk import, PostgreSQL LLP integration, and rollback isolation)
+# Backend tests (61 tests covering live/concurrent CIN lookup, disabled bulk import, PostgreSQL LLP integration, and rollback isolation)
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend tests (10 tests), ESLint, and production bundle
+# Frontend tests (26 tests across 4 files), ESLint, and production bundle
 cd frontend
 npm test
 npm run lint

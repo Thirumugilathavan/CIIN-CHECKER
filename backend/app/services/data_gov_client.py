@@ -28,9 +28,17 @@ _last_request_at = 0.0
 class DataGovApiError(Exception):
     """Safe exception for data.gov.in API failures without leaking credentials."""
 
-    def __init__(self, message: str, status_code: int | None = None):
+    def __init__(self, message: str, status_code: int | None = None, error_code: str | None = None):
         super().__init__(message)
         self.status_code = status_code
+        if error_code is None:
+            if status_code == 504:
+                error_code = "API_TIMEOUT"
+            elif status_code == 429:
+                error_code = "RATE_LIMITED"
+            else:
+                error_code = "API_UNAVAILABLE"
+        self.error_code = error_code
 
 
 def sanitize_secret(text: str, secret: str | None) -> str:
@@ -69,6 +77,7 @@ def _request_data_gov(
         raise DataGovApiError(
             "DATA_GOV_API_KEY and DATA_GOV_API_BASE_URL must be configured on the server.",
             status_code=500,
+            error_code="API_CONFIG_ERROR",
         )
 
     min_interval = float(current_app.config.get("DATA_GOV_MIN_INTERVAL_SECONDS", 0.15))
@@ -78,8 +87,9 @@ def _request_data_gov(
         "User-Agent": DEFAULT_USER_AGENT,
     }
 
-    last_error = "Failed to communicate with data.gov.in API."
+    last_error = "We couldn't retrieve the company information right now. Please try again shortly."
     last_status = 502
+    last_error_code = "API_UNAVAILABLE"
 
     for attempt in range(max(1, retries)):
         _apply_rate_throttle(min_interval)
@@ -92,14 +102,16 @@ def _request_data_gov(
                 timeout=timeout,
             )
         except requests.exceptions.Timeout:
-            last_error = f"Timed out waiting for data.gov.in API response ({context_label})."
+            last_error = "The official verification service timed out. Please try again shortly."
             last_status = 504
+            last_error_code = "API_TIMEOUT"
         except requests.exceptions.RequestException as exc:
             last_error = (
-                f"Network error calling data.gov.in API ({context_label}): "
+                f"Unable to reach data.gov.in API ({context_label}): "
                 f"{sanitize_secret(str(exc), api_key)}"
             )
             last_status = 502
+            last_error_code = "API_UNAVAILABLE"
         else:
             elapsed_ms = int((time.monotonic() - t0) * 1000)
             if response.status_code == 429 or response.status_code >= 500:
@@ -108,34 +120,42 @@ def _request_data_gov(
                     delay = float(retry_after)
                 else:
                     delay = backoff_base * (2**attempt)
-                last_error = (
-                    f"data.gov.in API temporarily returned HTTP {response.status_code} ({context_label})."
-                )
+                if response.status_code == 429:
+                    last_error = "Official data service rate limit reached. Please wait briefly and retry."
+                    last_error_code = "RATE_LIMITED"
+                else:
+                    last_error = (
+                        f"Official data.gov.in API temporarily returned HTTP {response.status_code} ({context_label})."
+                    )
+                    last_error_code = "API_UNAVAILABLE"
                 last_status = response.status_code
                 if attempt < retries - 1:
                     if delay > 0:
                         time.sleep(min(delay, 30.0))
                     continue
-                raise DataGovApiError(last_error, status_code=last_status)
+                raise DataGovApiError(last_error, status_code=last_status, error_code=last_error_code)
 
             if response.status_code >= 400:
                 raise DataGovApiError(
                     f"data.gov.in API rejected request with HTTP {response.status_code}.",
                     status_code=response.status_code,
+                    error_code="API_UNAVAILABLE",
                 )
 
             try:
                 payload = response.json()
             except ValueError as exc:
                 raise DataGovApiError(
-                    "data.gov.in API returned invalid JSON.",
+                    "Unexpected response received from data.gov.in API.",
                     status_code=502,
+                    error_code="UNEXPECTED_API_RESPONSE",
                 ) from exc
 
             if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
                 raise DataGovApiError(
-                    "data.gov.in API response missing expected 'records' array.",
+                    "Unexpected response format from data.gov.in API.",
                     status_code=502,
+                    error_code="UNEXPECTED_API_RESPONSE",
                 )
 
             rate_headers = {
@@ -159,7 +179,7 @@ def _request_data_gov(
             if delay > 0:
                 time.sleep(min(delay, 30.0))
 
-    raise DataGovApiError(last_error, status_code=last_status)
+    raise DataGovApiError(last_error, status_code=last_status, error_code=last_error_code)
 
 
 def fetch_company_by_cin(

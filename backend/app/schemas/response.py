@@ -43,6 +43,7 @@ def build_validation_item_response(
         "validation_status": validation_result["validation_status"],
         "database_status": database_status,
         "lookup_source": lookup_source,
+        "error_type": meta.get("error_type"),
         "is_live_api": bool(meta.get("is_live_api", False)),
         "is_fallback": bool(meta.get("is_fallback", False)),
         "api_error": meta.get("api_error"),

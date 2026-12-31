@@ -14,7 +14,7 @@
 ## 2. LLP Master Data (`mcacdm.nic.in` Manual Export + CSV/XLSX Upload)
 
 - **Investigation Finding:** Official MCA Corporate Data Management LLP Master Details (`https://mcacdm.nic.in/company-master-details` → *LLP Master Details* tab) are served behind an interactive CAPTCHA export form (`captcha.php?context=llp`) with no unauthenticated public REST API.
-- **Supported Workflow:** Download the official LLP `.csv` or `.xlsx` file manually from MCA CDM (or `data.gov.in`), preview headers/rows via `POST /api/v1/import/preview` (with automatic & manual column mapping), and upload via **Datasets** (`POST /api/v1/import/llps/upload`, configurable up to 25 MB / 100,000 rows by default).
+- **Supported Workflow:** Download the official LLP `.csv` or `.xlsx` file manually from MCA CDM (or `data.gov.in`), inspect headers/rows via `POST /api/v1/import/preview` (with automatic & manual column mapping), and upload via the protected backend admin API (`POST /api/v1/import/llps/upload`, configurable up to 25 MB / 100,000 rows by default). Note: administrative upload and sync UIs are intentionally decoupled from the public verification web frontend.
 - **Supported Column Headers (Case-Insensitive, Extra-Space Normalized):**
   - Required: `LLPIN` (`LLPin`, `LLP Identification Number`, `LLP No`)
   - Mapped MCA & Extended Fields: `LLP Name` (`LLP  Name`, nullable for sparse records where MCA reports `"null"`), `Company Registration Date` (`Incorporation Date`, `Date of Incorporation`), `Company ROC` (`ROC`, `ROC Code`), `Company State` (`State`, `Registered State`), `Company District` (`District`), `Company Status` (`LLP Status`, `Status`), `Company Industrial Classification` (`Industrial Activity`), `Company Address` (`Registered Office Address`, `Address`), `Obligation of Contribution`, `Number of Partners`, `Number of Designated Partners`.
@@ -26,7 +26,7 @@
 
 - All lookup keys (`companies.cin`, `llps.llpin`) and high-selectivity filters (`company_name`, `company_status`, `company_class`, `company_category`, `state_code`, `registered_state`, `nic_code`, `roc_code`, `incorporation_date`) are indexed in PostgreSQL.
 - Paginated listing endpoints (`GET /api/v1/companies`, `GET /api/v1/llps`) never load the entire table into browser or server memory.
-- For multi-million-row ingestion, start a durable job via `/datasets` (`Start Import`, leave *Record Limit* blank or specify a target slice) or `POST /api/v1/import/company-master/start`. Each page commits independently; `Pause` or `Resume` continues from `current_offset`. If the backend restarts during a sync, orphaned `RUNNING` jobs are automatically marked `INTERRUPTED` on startup and can resume from the last committed offset.
+- For controlled administrative syncs (when `COMPANY_BULK_IMPORT_ENABLED=true`), start a durable job via `POST /api/v1/import/company-master/start`. Each page commits independently; `Pause` or `Resume` continues from `current_offset`. If the backend restarts during a sync, orphaned `RUNNING` jobs are automatically marked `INTERRUPTED` on startup and can resume from the last committed offset.
 
 ---
 

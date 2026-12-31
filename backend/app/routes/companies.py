@@ -90,6 +90,7 @@ def get_company(cin: str):
         record,
         lookup_meta={
             "lookup_source": lookup_res["lookup_source"],
+            "error_type": lookup_res.get("error_type"),
             "is_live_api": lookup_res["is_live_api"],
             "is_fallback": lookup_res["is_fallback"],
             "api_error": lookup_res.get("api_error"),
@@ -100,6 +101,6 @@ def get_company(cin: str):
     )
     status_code = int(lookup_res.get("status_code", 200 if record else 404))
     shaped["success"] = status_code == 200 and record is not None
-    if status_code >= 500:
-        shaped["error"] = "DATA_GOV_API_UNAVAILABLE"
+    if status_code >= 500 or status_code == 429:
+        shaped["error"] = lookup_res.get("error_type") or "DATA_GOV_API_UNAVAILABLE"
     return jsonify(shaped), status_code

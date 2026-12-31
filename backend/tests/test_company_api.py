@@ -106,7 +106,7 @@ def test_get_company_api_timeout_without_local_fallback_returns_504(client, monk
 
     assert response.status_code == 504
     assert data["success"] is False
-    assert data["error"] == "DATA_GOV_API_UNAVAILABLE"
+    assert data["error"] == "API_TIMEOUT"
     assert data["database_status"] == "API_ERROR"
     assert data["lookup_source"] == "API_ERROR"
     assert data["format_valid"] is True
@@ -114,7 +114,7 @@ def test_get_company_api_timeout_without_local_fallback_returns_504(client, monk
 
 def test_get_company_api_unavailable_uses_local_fallback_with_warning(client, monkeypatch):
     def fail_api(_cin):
-        raise DataGovApiError("Network error calling data.gov.in API", status_code=503)
+        raise DataGovApiError("Network error calling data.gov.in API", status_code=503, error_code="API_UNAVAILABLE")
 
     monkeypatch.setattr(lookup_service, "fetch_company_by_cin", fail_api)
     monkeypatch.setattr(
@@ -138,7 +138,7 @@ def test_get_company_api_unavailable_uses_local_fallback_with_warning(client, mo
 
 def test_get_company_api_and_db_both_fail_returns_503(client, monkeypatch):
     def fail_api(_cin):
-        raise DataGovApiError("Upstream 503", status_code=503)
+        raise DataGovApiError("Upstream 503", status_code=503, error_code="API_UNAVAILABLE")
 
     def fail_db(_cin):
         raise OperationalError("SELECT", {}, Exception("db down"))
@@ -150,9 +150,25 @@ def test_get_company_api_and_db_both_fail_returns_503(client, monkeypatch):
     data = response.get_json()
 
     assert response.status_code == 503
-    assert data["error"] == "DATA_GOV_API_UNAVAILABLE"
+    assert data["error"] == "API_UNAVAILABLE"
     assert data["database_status"] == "API_ERROR"
     assert "db down" not in data["message"]
+
+
+def test_get_company_api_rate_limited_returns_429(client, monkeypatch):
+    def fail_rl(_cin):
+        raise DataGovApiError("Rate limit", status_code=429, error_code="RATE_LIMITED")
+
+    monkeypatch.setattr(lookup_service, "fetch_company_by_cin", fail_rl)
+    monkeypatch.setattr(lookup_service, "lookup_company_by_cin", lambda _cin: None)
+
+    response = client.get("/api/v1/companies/L17110MH1973PLC019786")
+    data = response.get_json()
+
+    assert response.status_code == 429
+    assert data["error"] == "RATE_LIMITED"
+    assert data["database_status"] == "API_ERROR"
+    assert "too many requests" in data["message"].lower()
 
 
 def test_fetch_company_by_cin_handles_malformed_json_and_exact_case(app, monkeypatch):

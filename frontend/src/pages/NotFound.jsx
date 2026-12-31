@@ -11,16 +11,16 @@ export default function NotFound() {
         404 — Page Not Found
       </h1>
       <p style={{ margin: '0 0 1.25rem', color: 'var(--text-secondary)' }}>
-        The page you requested does not exist. Return to the home overview or open the CIN &amp; LLPIN
-        checker workspace.
+        The page you requested could not be found. Return to the company verification workspace to
+        verify a CIN or LLPIN.
       </p>
       <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <Link to="/" className="btn btn-secondary">
+        <Link to="/" className="btn btn-primary">
           <ArrowLeft size={15} aria-hidden="true" />
-          Back to Home
+          Back to Verification
         </Link>
-        <Link to="/checker" className="btn btn-primary">
-          Open Checker
+        <Link to="/guide" className="btn btn-secondary">
+          View Format Guide
         </Link>
       </div>
     </section>

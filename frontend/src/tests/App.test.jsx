@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
@@ -6,394 +6,97 @@ import * as api from '../services/api';
 
 vi.mock('../services/api', () => ({
   API_BASE_URL: 'http://localhost:5000/api/v1',
-  checkBackend: vi.fn(),
-  getStatistics: vi.fn(),
-  validateIdentifiers: vi.fn(),
-  getCompany: vi.fn(),
-  getCompanies: vi.fn(),
-  downloadCompaniesCsv: vi.fn(),
-  getLLP: vi.fn(),
-  getLLPs: vi.fn(),
-  downloadLLPsCsv: vi.fn(),
-  getImportHistory: vi.fn(),
-  getDataSources: vi.fn(),
-  importCompanyMaster: vi.fn(),
-  testCompanyMasterApi: vi.fn(),
-  getCompanyImportStatus: vi.fn(),
-  startCompanyMasterImport: vi.fn(),
-  pauseCompanyMasterImport: vi.fn(),
-  resumeCompanyMasterImport: vi.fn(),
-  cancelCompanyMasterImport: vi.fn(),
-  retryCompanyMasterFailedBatches: vi.fn(),
-  getImportBatches: vi.fn(),
-  previewDatasetFile: vi.fn(),
-  uploadCompanyDataset: vi.fn(),
-  uploadLlpDataset: vi.fn(),
-  downloadImportRejectedCsv: vi.fn(),
+  verifyCinLive: vi.fn(),
+  verifyLlpin: vi.fn(),
+  verifyBulkIdentifiers: vi.fn(),
 }));
 
-describe('CIN & LLPIN Checker App integration', () => {
+describe('CIN & LLPIN Checker public verification platform', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.history.pushState({}, '', '/');
-
-    api.checkBackend.mockResolvedValue({
-      status: 'success',
-      backend: 'running',
-      database: 'connected',
-      database_name: 'cin_checker',
-      api_readiness: {
-        data_gov_configured: true,
-        admin_token_required: false,
-        auth_mode: 'development_loopback_only',
-      },
-    });
-    api.getStatistics.mockResolvedValue({
-      success: true,
-      total_companies: 10,
-      total_llps: 25259,
-      total_records: 25269,
-      active_companies: 10,
-      inactive_or_other_companies: 0,
-      active_llps: 22000,
-      inactive_or_other_llps: 3259,
-      company_status_distribution: [{ status: 'Active', count: 10 }],
-      company_categories: [{ category: 'Company limited by shares', count: 10 }],
-      state_distribution: [{ state: 'Gujarat', count: 10 }],
-      company_roc_distribution: [{ roc: 'ROC Ahmedabad', count: 10 }],
-      llp_state_distribution: [{ state: 'Tamil Nadu', count: 25259 }],
-      llp_roc_distribution: [
-        { roc: 'ROC Chennai', count: 19561 },
-        { roc: 'ROC Coimbatore', count: 5698 },
-      ],
-      llp_status_distribution: [{ status: 'Active', count: 22000 }],
-      recent_imports: [
-        {
-          id: 1,
-          dataset_name: 'RoC Company Master Data (data.gov.in)',
-          import_type: 'API',
-          status: 'COMPLETED',
-          inserted_records: 10,
-          updated_records: 0,
-          skipped_records: 0,
-          failed_records: 0,
-          rejected_count: 0,
-          imported_at: '2026-12-31T04:48:00+00:00',
-        },
-      ],
-      last_import: { status: 'COMPLETED' },
-      last_import_date: '2026-12-31T04:48:00+00:00',
-      dataset_coverage_note: 'Counts reflect imported PostgreSQL records.',
-    });
-    api.previewDatasetFile.mockResolvedValue({
-      success: true,
-      filename: 'llps.csv',
-      import_type: 'CSV',
-      file_size_bytes: 120,
-      total_rows: 1,
-      headers: ['LLPin', 'LLP Name', 'Company District'],
-      sample_rows: [{ LLPin: 'AAZ-1111', 'LLP Name': 'Sample LLP', 'Company District': 'Chennai' }],
-      auto_mapping: { llpin: 'LLPin', llp_name: 'LLP Name', district: 'Company District' },
-      target_fields: [
-        { key: 'llpin', label: 'LLPIN', required: true },
-        { key: 'llp_name', label: 'LLP Name', required: false },
-        { key: 'district', label: 'District', required: false },
-      ],
-    });
-    api.uploadLlpDataset.mockResolvedValue({
-      success: true,
-      import_record: {
-        id: 2,
-        dataset_name: 'LLP Master Dataset Upload',
-        import_type: 'CSV',
-        filename: 'llps.csv',
-        status: 'COMPLETED',
-        total_records: 1,
-        inserted_records: 1,
-        updated_records: 0,
-        skipped_records: 0,
-        failed_records: 0,
-        rejected_count: 0,
-      },
-    });
-    api.testCompanyMasterApi.mockResolvedValue({
-      success: true,
-      connected: true,
-      api_status: 'ok',
-      total_available: 3738721,
-      updated_date: '2026-10-13T09:47:32Z',
-      returned_count: 1,
-      latency_ms: 420,
-      recommended_batch_size: 100,
-      max_batch_size: 500,
-      estimated_full_runtime_hours: 94.4,
-    });
-    api.getCompanyImportStatus.mockResolvedValue({
-      success: true,
-      worker_alive: false,
-      can_resume: true,
-      total_companies_in_db: 110,
-      job: {
-        id: 25,
-        dataset_name: 'RoC Company Master Data (data.gov.in Bulk Sync)',
-        job_mode: 'BACKGROUND_API',
-        status: 'INTERRUPTED',
-        start_offset: 0,
-        current_offset: 100,
-        target_limit: 200,
-        batch_size: 100,
-        api_total_records: 3738721,
-        api_updated_date: '2026-10-13T09:47:32Z',
-        pages_processed: 1,
-        progress_percent: 50.0,
-        total_records: 100,
-        inserted_records: 95,
-        updated_records: 5,
-        skipped_records: 0,
-        failed_records: 0,
-        failed_batches_count: 0,
-        rejected_count: 0,
-        last_error: 'Temporary API timeout; safely resume from offset 100.',
-        started_at: '2026-12-31T07:00:00+00:00',
-        last_successful_batch_at: '2026-12-31T07:00:15+00:00',
-      },
-      recent_batches: [
-        {
-          id: 90,
-          batch_number: 1,
-          offset: 0,
-          batch_limit: 100,
-          records_fetched: 100,
-          inserted_records: 95,
-          updated_records: 5,
-          skipped_records: 0,
-          failed_records: 0,
-          status: 'COMPLETED',
-          duration_ms: 14500,
-        },
-      ],
-    });
-    api.resumeCompanyMasterImport.mockResolvedValue({
-      success: true,
-      job: { id: 25, status: 'QUEUED', current_offset: 100 },
-    });
-    api.cancelCompanyMasterImport.mockResolvedValue({
-      success: true,
-      job: { id: 25, status: 'CANCELLED', current_offset: 100 },
-    });
-    api.getCompanies.mockResolvedValue({
-      success: true,
-      items: [
-        {
-          id: 1,
-          cin: 'U27900GJ2025PTC166696',
-          company_name: 'EMSGLOB TECHNOLOGIES PRIVATE LIMITED',
-          company_status: 'Active',
-          registered_state: 'Gujarat',
-          roc_code: 'ROC Ahmedabad',
-          incorporation_date: '2025-08-26',
-        },
-      ],
-      pagination: { page: 1, per_page: 15, total: 1, total_pages: 1 },
-    });
-    api.getLLPs.mockResolvedValue({
-      success: true,
-      items: [],
-      pagination: { page: 1, per_page: 15, total: 0, total_pages: 0 },
-    });
-    api.getImportHistory.mockResolvedValue({
-      success: true,
-      items: [
-        {
-          id: 1,
-          dataset_name: 'RoC Company Master Data (data.gov.in)',
-          filename: 'https://api.data.gov.in/...',
-          import_type: 'API',
-          status: 'COMPLETED',
-          total_records: 10,
-          inserted_records: 10,
-          updated_records: 0,
-          skipped_records: 0,
-          failed_records: 0,
-          completed_at: '2026-12-31T04:48:00+00:00',
-        },
-      ],
-      pagination: { page: 1, per_page: 20, total: 1, total_pages: 1 },
-    });
-    api.getDataSources.mockResolvedValue({
-      success: true,
-      sources: [
-        {
-          id: 1,
-          source_name: 'data.gov.in — RoC-wise Company Master Data',
-          source_type: 'API',
-          company_count: 10,
-          llp_count: 0,
-          last_synced_at: '2026-12-31T04:48:00+00:00',
-        },
-      ],
-    });
-    api.validateIdentifiers.mockResolvedValue({
-      success: true,
-      total: 3,
-      results: [
-        {
-          original_input: 'L17110MH1973PLC019786',
-          normalized_identifier: 'L17110MH1973PLC019786',
-          identifier_type: 'CIN',
-          format_valid: true,
-          validation_status: 'VALID_FORMAT',
-          database_status: 'NOT_FOUND',
-          message: 'No matching record found in the currently available dataset.',
-          errors: [],
-          warnings: [],
-          notes: [],
-          decoded: {
-            listing_indicator: 'L',
-            listing_status_label: 'Listed (encoded in CIN)',
-            industry_code: '17110',
-            industry_division_code: '17',
-            industry_division_title: 'Manufacture of textiles',
-            industry_subclass_title: 'Preparation and spinning of textile fibres',
-            industry_revision_note: 'Pre-2014 incorporations typically reflect NIC-2004.',
-            state_code: 'MH',
-            state_name: 'Maharashtra',
-            roc_jurisdiction: 'ROC Mumbai / ROC Pune',
-            incorporation_year: 1973,
-            company_type_code: 'PLC',
-            company_type_description: 'Public Limited Company',
-            registration_number: '019786',
-          },
-          record: null,
-        },
-        {
-          original_input: 'AAA-1234',
-          normalized_identifier: 'AAA-1234',
-          identifier_type: 'LLPIN',
-          format_valid: true,
-          validation_status: 'VALID_FORMAT',
-          database_status: 'NOT_FOUND',
-          message: 'No matching record found in the currently available dataset.',
-          errors: [],
-          warnings: [],
-          notes: [],
-          decoded: {
-            prefix: 'AAA',
-            numeric_suffix: '1234',
-            canonical_format: 'AAA-1234',
-            note: 'LLPIN is a sequential MCA identifier.',
-          },
-          record: null,
-        },
-        {
-          original_input: 'INVALID123',
-          normalized_identifier: 'INVALID123',
-          identifier_type: 'UNKNOWN',
-          format_valid: false,
-          validation_status: 'UNKNOWN_IDENTIFIER',
-          database_status: 'NOT_CHECKED',
-          message: 'Input INVALID123 does not match CIN or LLPIN.',
-          errors: [
-            {
-              code: 'UNKNOWN_IDENTIFIER_FORMAT',
-              field: 'Identifier Format',
-              position: null,
-              reason: 'Input INVALID123 does not match CIN or LLPIN.',
-              remediation: 'Enter a 21-char CIN or AAA-1234 LLPIN.',
-            },
-          ],
-          warnings: [],
-          notes: [],
-          decoded: null,
-          record: null,
-        },
-      ],
-    });
   });
 
-  it('renders live Dashboard statistics, navigates to Checker, Directory, and Datasets', async () => {
-    const user = userEvent.setup();
+  it('renders a clean public dashboard without internal database or admin import controls', () => {
     render(<App />);
 
-    expect(await screen.findByText(/API & DB Connected/i)).toBeInTheDocument();
-    expect(await screen.findByText('Preserved Company Snapshot')).toBeInTheDocument();
-    expect(screen.getByText('Imported LLPs')).toBeInTheDocument();
-    expect(screen.getByText('Gujarat')).toBeInTheDocument();
-    expect(screen.getByText('ROC Chennai')).toBeInTheDocument();
-
-    // Checker flow
-    await user.click(screen.getByRole('link', { name: /Open Bulk Checker/i }));
-    const textarea = await screen.findByLabelText(/CIN and LLPIN identifiers/i);
-    await user.type(textarea, 'L17110MH1973PLC019786\nAAA-1234\nINVALID123');
-    await user.click(screen.getByRole('button', { name: /Validate Identifiers/i }));
-
-    await waitFor(() => {
-      expect(api.validateIdentifiers).toHaveBeenCalledWith([
-        'L17110MH1973PLC019786',
-        'AAA-1234',
-        'INVALID123',
-      ]);
-    });
-
-    const detailButtons = await screen.findAllByRole('button', { name: /Details/i });
-    await user.click(detailButtons[0]);
-    expect(await screen.findByText(/Decoded CIN Attributes/i)).toBeInTheDocument();
-
-    // Directory flow
-    await user.click(screen.getByRole('link', { name: /Directory & Search/i }));
-    expect(await screen.findByText('EMSGLOB TECHNOLOGIES PRIVATE LIMITED')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: /Limited Liability Partnerships/i }));
     expect(
-      await screen.findByText(/No LLP records match your filters or none are imported yet/i),
+      screen.getByRole('heading', { name: 'Company verification, made simple.' })
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/^District$/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Verify company and LLP registration details quickly and easily/i)
+    ).toBeInTheDocument();
 
-    // Datasets flow
-    await user.click(screen.getByRole('link', { name: /^Datasets$/i }));
-    expect(await screen.findByText(/Dataset Import History/i)).toBeInTheDocument();
-  }, 15000);
+    expect(screen.getByRole('tab', { name: /Company Verification \(CIN\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Bulk Verify/i })).toBeInTheDocument();
 
-  it('previews uploaded LLP file, maps columns, and shows live stats on Datasets page', async () => {
-    const user = userEvent.setup();
-    window.history.pushState({}, '', '/datasets');
-    const { container } = render(<App />);
+    // Admin/internal jargon must never appear on the public interface
+    expect(screen.queryByText(/PostgreSQL/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Datasets/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Import History/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/dataset_imports/i)).not.toBeInTheDocument();
+  });
 
-    expect(await screen.findByText(/Dataset Import History/i)).toBeInTheDocument();
-    expect(await screen.findByText(/25,259/)).toBeInTheDocument();
-
-    const csvFile = new File(['LLPin,LLP Name,Company District\nAAZ-1111,Sample LLP,Chennai\n'], 'llps.csv', {
-      type: 'text/csv',
-    });
-    const fileInput = container.querySelector('input[type="file"]');
-    expect(fileInput).not.toBeNull();
-    await user.upload(fileInput, csvFile);
-
-    await waitFor(() => {
-      expect(api.previewDatasetFile).toHaveBeenCalled();
-    });
-    expect(await screen.findByText(/File Preview & Column Mapping/i)).toBeInTheDocument();
-  }, 15000);
-
-  it('displays disabled CIN bulk import notice, live API test, and historical telemetry on Datasets page', async () => {
-    const user = userEvent.setup();
+  it('hides removed /datasets admin route behind 404 page', () => {
     window.history.pushState({}, '', '/datasets');
     render(<App />);
 
-    expect(await screen.findByText(/CIN Bulk Import Disabled/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Start Import$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Resume/i })).not.toBeInTheDocument();
-    expect(await screen.findByText(/Historical Batch Telemetry/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /404 — Page Not Found/i })).toBeInTheDocument();
+  });
 
-    await user.click(screen.getByRole('button', { name: /Test API Connection/i }));
-    expect(await screen.findByText(/37,38,721 total records searchable on data\.gov\.in/i)).toBeInTheDocument();
-  }, 15000);
-
-  it('shows Live API Match, Local Fallback warning, and API Unavailable state on CIN Directory lookup', async () => {
+  it('blocks empty CIN and empty LLPIN submissions locally and focuses the field', async () => {
     const user = userEvent.setup();
-    api.getCompany.mockResolvedValueOnce({
+    render(<App />);
+
+    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+
+    expect(await screen.findByText('Please enter a CIN to continue.')).toBeInTheDocument();
+    expect(cinInput).toHaveAttribute('aria-invalid', 'true');
+    expect(cinInput).toHaveFocus();
+    expect(api.verifyCinLive).not.toHaveBeenCalled();
+
+    // Switch to LLP mode and verify empty validation
+    await user.click(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i }));
+    const llpinInput = screen.getByLabelText(/LLP Identification Number \(LLPIN\)/i);
+    await user.click(screen.getByRole('button', { name: /Verify LLP/i }));
+
+    expect(await screen.findByText('Please enter an LLPIN to continue.')).toBeInTheDocument();
+    expect(llpinInput).toHaveAttribute('aria-invalid', 'true');
+    expect(llpinInput).toHaveFocus();
+    expect(api.verifyLlpin).not.toHaveBeenCalled();
+  });
+
+  it('catches invalid CIN and LLPIN formats client-side before sending API requests', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
+    await user.type(cinInput, 'INVALIDCIN');
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+
+    expect(
+      await screen.findByText('Invalid CIN format. Please enter a valid 21-character CIN.')
+    ).toBeInTheDocument();
+    expect(api.verifyCinLive).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i }));
+    const llpinInput = screen.getByLabelText(/LLP Identification Number \(LLPIN\)/i);
+    await user.type(llpinInput, '123-ABCD');
+    await user.click(screen.getByRole('button', { name: /Verify LLP/i }));
+
+    expect(
+      await screen.findByText('Invalid LLPIN format. Please check the characters and format.')
+    ).toBeInTheDocument();
+    expect(api.verifyLlpin).not.toHaveBeenCalled();
+  });
+
+  it('displays official CIN verification details while omitting missing optional fields', async () => {
+    const user = userEvent.setup();
+    api.verifyCinLive.mockResolvedValue({
       success: true,
-      original_input: 'L17110MH1973PLC019786',
+      original_input: 'l17110mh1973plc019786',
       normalized_identifier: 'L17110MH1973PLC019786',
       identifier_type: 'CIN',
       format_valid: true,
@@ -402,60 +105,106 @@ describe('CIN & LLPIN Checker App integration', () => {
       lookup_source: 'DATA_GOV_LIVE_API',
       is_live_api: true,
       is_fallback: false,
-      message: 'Live record retrieved from official data.gov.in RoC Company Master Data API.',
+      api_updated_date: '2023-11-03',
+      decoded: {
+        listing_indicator: 'L',
+        listing_status_label: 'Listed',
+        industry_code: '17110',
+        state_code: 'MH',
+        state_name: 'Maharashtra',
+        incorporation_year: 1973,
+        company_type_code: 'PLC',
+        company_type_description: 'Public Limited Company',
+        registration_number: '019786',
+      },
+      record: {
+        cin: 'L17110MH1973PLC019786',
+        company_name: 'RELIANCE INDUSTRIES LIMITED',
+        company_status: 'Active',
+        listing_status: 'Listed',
+        company_category: 'Company limited by shares',
+        company_class: 'Public',
+        roc_code: 'ROC Mumbai',
+        registered_state: 'Maharashtra',
+        authorized_capital: null,
+        paid_up_capital: null,
+      },
       errors: [],
       warnings: [],
-      notes: [],
-      decoded: { listing_indicator: 'L', state_code: 'MH', incorporation_year: 1973 },
-      record: { cin: 'L17110MH1973PLC019786', company_name: 'RELIANCE INDUSTRIES LIMITED', company_status: 'Active' },
     });
 
-    window.history.pushState({}, '', '/directory');
     render(<App />);
+    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
+    await user.type(cinInput, ' l17110mh1973plc019786 ');
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
 
-    const input = await screen.findByLabelText(/Enter 21-character CIN/i);
-    await user.type(input, 'L17110MH1973PLC019786');
-    await user.click(screen.getByRole('button', { name: /Validate & Search Live API/i }));
+    await waitFor(() => {
+      expect(api.verifyCinLive).toHaveBeenCalledWith(
+        'L17110MH1973PLC019786',
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      );
+    });
 
-    expect(await screen.findByText(/RELIANCE INDUSTRIES LIMITED/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Live API Match/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'RELIANCE INDUSTRIES LIMITED' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('ROC Mumbai')).toBeInTheDocument();
+    expect(screen.queryByText('Authorized Capital')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not available')).not.toBeInTheDocument();
+  });
 
-    // Offline API unavailable without local fallback -> surfaces error instead of fake success
-    api.getCompany.mockRejectedValueOnce({
-      status: 503,
-      message: 'Live CIN lookup failed because the data.gov.in API is unavailable.',
+  it('handles structurally valid unmapped CIN type without rejecting it and shows No Matching Record', async () => {
+    const user = userEvent.setup();
+    api.verifyCinLive.mockRejectedValue({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'No matching record.',
       payload: {
-        success: false,
-        original_input: 'L22210MH1995PLC084781',
-        normalized_identifier: 'L22210MH1995PLC084781',
+        original_input: 'U74999DL2020XYZ123456',
+        normalized_identifier: 'U74999DL2020XYZ123456',
         identifier_type: 'CIN',
         format_valid: true,
         validation_status: 'VALID_FORMAT',
-        database_status: 'API_ERROR',
-        lookup_source: 'API_ERROR',
-        is_live_api: false,
-        is_fallback: false,
-        api_error: 'Timeout contacting data.gov.in',
-        message: 'Live CIN lookup failed because the data.gov.in API is unavailable.',
+        database_status: 'NOT_FOUND',
+        lookup_source: 'DATA_GOV_LIVE_API',
+        decoded: {
+          listing_indicator: 'U',
+          listing_status_label: 'Unlisted',
+          industry_code: '74999',
+          state_code: 'DL',
+          state_name: 'Delhi',
+          incorporation_year: 2020,
+          company_type_code: 'XYZ',
+          company_type_description: 'Unmapped company category code',
+          registration_number: '123456',
+        },
+        warnings: [
+          {
+            field: 'Company Type',
+            reason: "Company type code 'XYZ' is not in our descriptive table.",
+          },
+        ],
         errors: [],
-        warnings: [],
-        notes: [],
-        decoded: { listing_indicator: 'L', state_code: 'MH', incorporation_year: 1995 },
         record: null,
       },
     });
-    await user.clear(input);
-    await user.type(input, 'L22210MH1995PLC084781');
-    await user.click(screen.getByRole('button', { name: /Validate & Search Live API/i }));
 
-    expect(await screen.findByText(/^API Unavailable$/i)).toBeInTheDocument();
-    expect(await screen.findByText(/data\.gov\.in API Unavailable:/i)).toBeInTheDocument();
+    render(<App />);
+    await user.type(
+      screen.getByLabelText(/Corporate Identification Number \(CIN\)/i),
+      'U74999DL2020XYZ123456'
+    );
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
 
-    // Offline API unavailable WITH local fallback record -> displays Local Fallback notice
-    api.getCompany.mockResolvedValueOnce({
-      success: true,
-      original_input: 'U28120GJ2024PTC154158',
-      normalized_identifier: 'U28120GJ2024PTC154158',
+    expect(await screen.findByText(/No matching record found\./i)).toBeInTheDocument();
+    expect(screen.getByText(/does not mean the company is unregistered/i)).toBeInTheDocument();
+  });
+
+  it('displays clear warning on offline fallback snapshot and friendly message on API failure', async () => {
+    const user = userEvent.setup();
+    api.verifyCinLive.mockResolvedValueOnce({
+      original_input: 'L17110MH1973PLC019786',
+      normalized_identifier: 'L17110MH1973PLC019786',
       identifier_type: 'CIN',
       format_valid: true,
       validation_status: 'VALID_FORMAT',
@@ -463,26 +212,205 @@ describe('CIN & LLPIN Checker App integration', () => {
       lookup_source: 'LOCAL_FALLBACK',
       is_live_api: false,
       is_fallback: true,
-      api_error: 'Timeout contacting data.gov.in',
-      message: 'data.gov.in API unavailable. Showing previously saved local PostgreSQL record.',
+      decoded: null,
+      record: {
+        cin: 'L17110MH1973PLC019786',
+        company_name: 'RELIANCE INDUSTRIES LIMITED',
+      },
       errors: [],
       warnings: [],
-      notes: [],
-      decoded: { listing_indicator: 'U', state_code: 'GJ', incorporation_year: 2024 },
-      record: { cin: 'U28120GJ2024PTC154158', company_name: 'GRL GLOBAL TECH PRIVATE LIMITED', company_status: 'Active' },
     });
-    await user.clear(input);
-    await user.type(input, 'U28120GJ2024PTC154158');
-    await user.click(screen.getByRole('button', { name: /Validate & Search Live API/i }));
 
-    expect(await screen.findByText(/^Local Fallback$/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Local Fallback Notice:/i)).toBeInTheDocument();
-  }, 15000);
-
-  it('renders NotFound page for unknown routes', async () => {
-    window.history.pushState({}, '', '/non-existent-route');
     render(<App />);
+    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
+    await user.type(cinInput, 'L17110MH1973PLC019786');
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
 
-    expect(await screen.findByText(/404 — Page Not Found/i)).toBeInTheDocument();
+    expect(await screen.findByText('Offline Fallback Record')).toBeInTheDocument();
+    expect(screen.getByText(/Fallback Snapshot Data:/i)).toBeInTheDocument();
+
+    // Now test API failure state
+    api.verifyCinLive.mockRejectedValueOnce({
+      status: 503,
+      code: 'API_UNAVAILABLE',
+      message: "We couldn't retrieve the company information right now. Please try again shortly.",
+      payload: null,
+    });
+    await user.clear(cinInput);
+    await user.type(cinInput, 'L22210MH1995PLC084781');
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+
+    expect(
+      await screen.findByText(/We couldn't retrieve the company information right now\./i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Try Again/i })).toBeInTheDocument();
+  });
+
+  it('verifies single LLPIN and renders LLP details panel cleanly', async () => {
+    const user = userEvent.setup();
+    api.verifyLlpin.mockResolvedValue({
+      original_input: 'aay4691',
+      normalized_identifier: 'AAY-4691',
+      identifier_type: 'LLPIN',
+      format_valid: true,
+      validation_status: 'VALID_FORMAT',
+      database_status: 'FOUND',
+      lookup_source: 'LOCAL_LLP_DATABASE',
+      decoded: { prefix: 'AAY', numeric_suffix: '4691' },
+      record: {
+        llpin: 'AAY-4691',
+        llp_name: 'KONGU TEXTILE LLP',
+        llp_status: 'Active',
+        roc_code: 'ROC Coimbatore',
+        registered_state: 'Tamil Nadu',
+        district: 'Coimbatore',
+      },
+      errors: [],
+      warnings: [],
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('tab', { name: /LLP Verification \(LLPIN\)/i }));
+    await user.type(screen.getByLabelText(/LLP Identification Number \(LLPIN\)/i), 'aay4691');
+    await user.click(screen.getByRole('button', { name: /Verify LLP/i }));
+
+    await waitFor(() => {
+      expect(api.verifyLlpin).toHaveBeenCalledWith(
+        'AAY-4691',
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      );
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'KONGU TEXTILE LLP' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('ROC Coimbatore')).toBeInTheDocument();
+    expect(screen.getByText('Coimbatore')).toBeInTheDocument();
+  });
+
+  it('automatically switches to Bulk Verify when multiple identifiers are pasted into single input', async () => {
+    const user = userEvent.setup();
+    api.verifyBulkIdentifiers.mockResolvedValue({
+      success: true,
+      results: [
+        {
+          original_input: 'L17110MH1973PLC019786',
+          normalized_identifier: 'L17110MH1973PLC019786',
+          identifier_type: 'CIN',
+          format_valid: true,
+          validation_status: 'VALID_FORMAT',
+          database_status: 'FOUND',
+          record: { company_name: 'RELIANCE INDUSTRIES LIMITED', company_status: 'Active' },
+          errors: [],
+          warnings: [],
+        },
+        {
+          original_input: 'L22210MH1995PLC084781',
+          normalized_identifier: 'L22210MH1995PLC084781',
+          identifier_type: 'CIN',
+          format_valid: true,
+          validation_status: 'VALID_FORMAT',
+          database_status: 'FOUND',
+          record: { company_name: 'TATA CONSULTANCY SERVICES LIMITED', company_status: 'Active' },
+          errors: [],
+          warnings: [],
+        },
+      ],
+    });
+
+    render(<App />);
+    const cinInput = screen.getByLabelText(/Corporate Identification Number \(CIN\)/i);
+    await user.type(cinInput, 'L17110MH1973PLC019786, L22210MH1995PLC084781');
+    await user.click(screen.getByRole('button', { name: /Verify Company/i }));
+
+    expect(
+      await screen.findByText(/Detected 2 identifiers in your input/i)
+    ).toBeInTheDocument();
+    expect(await screen.findAllByText('RELIANCE INDUSTRIES LIMITED')).not.toHaveLength(0);
+    expect(screen.getAllByText('TATA CONSULTANCY SERVICES LIMITED').length).toBeGreaterThan(0);
+  });
+
+  it('handles mixed bulk valid, invalid, not-found, duplicate entries and filters/expands results', async () => {
+    const user = userEvent.setup();
+    api.verifyBulkIdentifiers.mockResolvedValue({
+      success: true,
+      results: [
+        {
+          original_input: 'L17110MH1973PLC019786',
+          normalized_identifier: 'L17110MH1973PLC019786',
+          identifier_type: 'CIN',
+          format_valid: true,
+          validation_status: 'VALID_FORMAT',
+          database_status: 'FOUND',
+          record: {
+            cin: 'L17110MH1973PLC019786',
+            company_name: 'RELIANCE INDUSTRIES LIMITED',
+            company_status: 'Active',
+            roc_code: 'ROC Mumbai',
+          },
+          errors: [],
+          warnings: [],
+        },
+        {
+          original_input: 'U74999DL2020PTC999999',
+          normalized_identifier: 'U74999DL2020PTC999999',
+          identifier_type: 'CIN',
+          format_valid: true,
+          validation_status: 'VALID_FORMAT',
+          database_status: 'NOT_FOUND',
+          record: null,
+          errors: [],
+          warnings: [],
+        },
+      ],
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('tab', { name: /Bulk Verify/i }));
+    const textarea = screen.getByLabelText(/Multiple CINs or LLPINs/i);
+    await user.type(
+      textarea,
+      'L17110MH1973PLC019786\nl17110mh1973plc019786\nBAD-CIN\nU74999DL2020PTC999999'
+    );
+    await user.click(screen.getByRole('button', { name: /Verify Identifiers/i }));
+
+    // Deduplicated valid API call sent only once per unique valid CIN
+    await waitFor(() => {
+      expect(api.verifyBulkIdentifiers).toHaveBeenCalledWith(
+        ['L17110MH1973PLC019786', 'U74999DL2020PTC999999'],
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      );
+    });
+
+    const summary = await screen.findByRole('region', { name: /Bulk verification summary/i });
+    expect(within(summary).getByText('4')).toBeInTheDocument(); // Total Submitted
+    expect(within(summary).getByText('2')).toBeInTheDocument(); // Verified (2 duplicate rows)
+    expect(within(summary).getByText(/1 duplicate entry note/i)).toBeInTheDocument();
+
+    // Filter to Invalid only
+    await user.click(screen.getByRole('button', { name: 'Invalid' }));
+    expect(screen.getByText(/Showing 1 of 4 submitted identifiers/i)).toBeInTheDocument();
+
+    // Reset filter and open View Details on first row
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    const viewButtons = screen.getAllByRole('button', { name: /View Details/i });
+    await user.click(viewButtons[0]);
+    expect(await screen.findByText('ROC Mumbai')).toBeInTheDocument();
+  });
+
+  it('rejects oversized bulk batch (>250 identifiers) without truncating input or calling API', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('tab', { name: /Bulk Verify/i }));
+
+    const hugeList = Array.from({ length: 252 }, (_, i) => `AAY-${1000 + i}`).join('\n');
+    const textarea = screen.getByLabelText(/Multiple CINs or LLPINs/i);
+    // Use fireEvent/user paste to avoid slow typing 252 lines
+    await user.click(textarea);
+    await user.paste(hugeList);
+    await user.click(screen.getByRole('button', { name: /Verify Identifiers/i }));
+
+    expect(await screen.findByText(/exceeding the batch limit of 250/i)).toBeInTheDocument();
+    expect(api.verifyBulkIdentifiers).not.toHaveBeenCalled();
+    expect(textarea.value.split('\n')).toHaveLength(252);
   });
 });

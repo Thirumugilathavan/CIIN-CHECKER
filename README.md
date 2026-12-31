@@ -24,11 +24,11 @@ React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ Post
   - Existing preserved local company snapshot records (`100` rows) are kept read-only for emergency offline fallback if the external API is unreachable, while automatic/scheduled bulk CIN downloads are disabled (`COMPANY_BULK_IMPORT_ENABLED=false`).
 - **LLP Master Data File-Import Workflow:**
   - Investigation of `https://mcacdm.nic.in/company-master-details` confirmed that MCA CDM LLP Master Details exports are CAPTCHA-gated with no unauthenticated public REST API. The platform provides a multipart `.csv` / `.xlsx` upload & non-destructive upsert pipeline (`POST /api/v1/import/llps/upload` + `POST /api/v1/import/preview`) supporting files up to 25 MB / 100,000 rows (configurable via env), automatic & manual column mapping, duplicate detection, downloadable rejected-record reports (`GET /api/v1/imports/<id>/errors/export`), and full 9-column MCA mapping (including `district` and nullable `llp_name`).
-- **Live Database-Backed Dashboard & Directory:**
-  - **Dashboard (`/`):** Displays live PostgreSQL counts (imported companies, LLPs, active vs. other status counts, company/LLP state and ROC distributions, category breakdown, recent import runs, and API/DB health).
-  - **Bulk Checker (`/checker`):** Validates up to 500 mixed CINs/LLPINs per batch, separates format validity from database matches, and exports RFC 4180 formula-safe CSVs.
-  - **Directory & Search (`/directory`):** Single CIN/LLPIN lookup, paginated searchable/filterable PostgreSQL company & LLP listings (including `district` search/filter), detailed inspection panels, and server-side CSV export.
-  - **Datasets (`/datasets`):** Administrative UI for controlled API imports, CSV/XLSX preview & column mapping uploads with live progress, source provenance, live PostgreSQL counts, and rejected-record CSV export.
+- **Public Verification Platform (Clean FileSure-Grade Frontend):**
+  - **Verify Identifier (`/`)**: Focused single **Company Verification (CIN)** and **LLP Verification (LLPIN)** modes with instant client-side validation, automatic multi-identifier detection when pasting lists, clean structured entity detail cards (hiding empty optional fields), collapsible structural format breakdowns, offline fallback badges, and user-friendly API error handling.
+  - **Bulk Verify (`/bulk`)**: Verify up to `250` mixed CINs and LLPINs in chunked batches with live progress and cancellation support, deduplicated API lookups preserving duplicate user rows, 5-card verification summary, status filter pills, search, expandable row details, responsive mobile cards, and user-only RFC 4180 CSV export.
+  - **Format Guide (`/guide`)**: Clear reference for 21-character CIN positions, `AAA-1234` LLPIN format, and verification scope disclaimers.
+  - **Backend Administrative Infrastructure Preserved**: Dataset import pipelines, PostgreSQL models/migrations, statistics endpoints, and rejected-record exports remain intact in Flask (`backend/app/routes/`) without exposing internal controls on the public frontend.
 
 ---
 
@@ -96,5 +96,5 @@ npm run build
 - **Dataset Coverage & Limitations:**
   - **Hybrid Data Model (`CIN` = Live API, `LLPIN` = Local PostgreSQL):** Corporate (`CIN`) lookups call the `data.gov.in` RoC API live on demand without local persistence (local company records are read-only fallback only); `LLPIN` lookups query the `25,259` imported Tamil Nadu LLP records in PostgreSQL.
   - **Company Dataset Freshness:** The `data.gov.in` RoC Company Master Data portal notes baseline coverage through **3 November 2023** alongside updated API snapshot metadata (`updated_date` returned per response). It is **not** a guaranteed live MCA register, and a missing match does not prove a company does not exist.
-  - **LLP Master Data:** Official MCA CDM LLP downloads require manual CAPTCHA verification; upload downloaded `.csv` or `.xlsx` files via `/datasets`.
+  - **LLP Master Data:** Official MCA CDM LLP downloads require manual CAPTCHA verification; administrative CSV/XLSX uploads are supported on the backend via `/api/v1/import/llps/upload`.
   - **Verification Boundary:** Structural validation confirms syntax only; API/database misses clearly distinguish unavailability from non-existence.

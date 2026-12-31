@@ -66,13 +66,14 @@ describe('exportCSV utilities', () => {
     const lines = csv.split('\r\n');
     expect(lines).toHaveLength(4);
     expect(lines[0]).toContain('Original Input,Normalized Identifier,Identifier Type');
+    expect(lines[0]).toContain('Format Status,Verification Status,Company or LLP Name');
     expect(lines[1]).toContain('Maharashtra (MH),1973,PLC');
     expect(lines[2]).toContain('"Sample Advisory, LLP",Active,Karnataka,Not encoded,Not applicable');
-    expect(lines[3]).toContain('Invalid,UNKNOWN_IDENTIFIER,NOT_CHECKED');
+    expect(lines[3]).toContain('Invalid,Invalid input');
   });
 
   it('builds a date-stamped filename', () => {
     const filename = buildExportFilename(new Date('2026-12-30T10:00:00Z'));
-    expect(filename).toBe('cin-llpin-validation-2026-12-30.csv');
+    expect(filename).toBe('company-verification-results-2026-12-30.csv');
   });
 });

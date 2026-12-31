@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import {
+  parseSmartIdentifiers,
+  validateAnyIdentifierLocal,
+  validateCinLocal,
+  validateLlpinLocal,
+} from '../utils/validators';
+
+describe('validateCinLocal', () => {
+  it('requires non-empty input with explicit message', () => {
+    const res = validateCinLocal('   ');
+    expect(res.format_valid).toBe(false);
+    expect(res.headlineError).toBe('Please enter a CIN to continue.');
+  });
+
+  it('normalizes lowercase CIN and decodes valid MCA fields', () => {
+    const res = validateCinLocal(' l17110mh1973plc019786 ');
+    expect(res.format_valid).toBe(true);
+    expect(res.normalized_identifier).toBe('L17110MH1973PLC019786');
+    expect(res.decoded).toMatchObject({
+      listing_indicator: 'L',
+      industry_code: '17110',
+      state_code: 'MH',
+      state_name: 'Maharashtra',
+      incorporation_year: 1973,
+      company_type_code: 'PLC',
+      registration_number: '019786',
+    });
+  });
+
+  it('does not reject structurally valid CIN with unmapped 3-letter company category', () => {
+    const res = validateCinLocal('U74999DL2020XYZ123456');
+    expect(res.format_valid).toBe(true);
+    expect(res.decoded.company_type_code).toBe('XYZ');
+    expect(res.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('provides actionable error guidance for wrong length and lookalike state codes', () => {
+    const shortRes = validateCinLocal('L17110MH1973');
+    expect(shortRes.format_valid).toBe(false);
+    expect(shortRes.headlineError).toBe('Invalid CIN format. Please enter a valid 21-character CIN.');
+    expect(shortRes.errors[0].reason).toContain('21 characters');
+
+    const cgRes = validateCinLocal('U74999CG2020PTC123456');
+    expect(cgRes.format_valid).toBe(false);
+    expect(cgRes.errors[0].reason).toContain("use 'CT'");
+  });
+});
+
+describe('validateLlpinLocal', () => {
+  it('requires non-empty input', () => {
+    const res = validateLlpinLocal('');
+    expect(res.format_valid).toBe(false);
+    expect(res.headlineError).toBe('Please enter an LLPIN to continue.');
+  });
+
+  it('accepts hyphenated, compact, and space-separated LLPIN formats', () => {
+    expect(validateLlpinLocal('aaa-1234').normalized_identifier).toBe('AAA-1234');
+    expect(validateLlpinLocal('aay4691')).toMatchObject({
+      format_valid: true,
+      normalized_identifier: 'AAY-4691',
+      decoded: { prefix: 'AAY', numeric_suffix: '4691' },
+    });
+    expect(validateLlpinLocal('aaa 1234')).toMatchObject({
+      format_valid: true,
+      normalized_identifier: 'AAA-1234',
+    });
+  });
+
+  it('rejects reversed or wrong-length LLPIN values', () => {
+    const res = validateLlpinLocal('123-ABCD');
+    expect(res.format_valid).toBe(false);
+    expect(res.headlineError).toBe('Invalid LLPIN format. Please check the characters and format.');
+  });
+});
+
+describe('parseSmartIdentifiers', () => {
+  it('splits newlines, commas, semicolons, tabs, and whitespace-separated identifiers cleanly', () => {
+    const input = 'L17110MH1973PLC019786, l22210mh1995plc084781; AAY-4691\nAAA 1234\tINVALID123';
+    expect(parseSmartIdentifiers(input)).toEqual([
+      'L17110MH1973PLC019786',
+      'l22210mh1995plc084781',
+      'AAY-4691',
+      'AAA 1234',
+      'INVALID123',
+    ]);
+  });
+
+  it('splits space-separated full CIN candidates while keeping single spaced LLPIN intact', () => {
+    expect(parseSmartIdentifiers('L17110MH1973PLC019786 L22210MH1995PLC084781')).toEqual([
+      'L17110MH1973PLC019786',
+      'L22210MH1995PLC084781',
+    ]);
+    expect(parseSmartIdentifiers('AAA 1234')).toEqual(['AAA 1234']);
+  });
+});
+
+describe('validateAnyIdentifierLocal', () => {
+  it('classifies CIN, LLPIN, and malformed tokens automatically', () => {
+    expect(validateAnyIdentifierLocal('L17110MH1973PLC019786').identifier_type).toBe('CIN');
+    expect(validateAnyIdentifierLocal('aay4691').identifier_type).toBe('LLPIN');
+    const unknown = validateAnyIdentifierLocal('NOTANID');
+    expect(unknown.identifier_type).toBe('UNKNOWN');
+    expect(unknown.format_valid).toBe(false);
+  });
+});
