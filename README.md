@@ -216,15 +216,47 @@ npm run build
 
 ## Deployment Guide
 
-1. **Backend (Flask + Gunicorn):**
-   - Deploy `backend/` on a Python WSGI host (e.g., Render, Railway, Cloud Run, EC2/VM) with PostgreSQL (`cin_checker`).
-   - Run migrations: `flask db upgrade`.
-   - Start WSGI server: `gunicorn -w 4 -b 0.0.0.0:5000 run:app`.
-   - Configure production env vars: `FLASK_ENV=production`, strong `SECRET_KEY`, `DATABASE_URL`, `DATA_GOV_API_KEY`, `ADMIN_IMPORT_TOKEN`, `COMPANY_BULK_IMPORT_ENABLED=false`, and `FRONTEND_URL=https://<your-deployed-frontend-domain>`.
-2. **Frontend (Static Vite SPA):**
-   - Set `VITE_API_URL=https://<your-deployed-backend-domain>/api/v1`.
-   - Build static bundle: `npm run build` (`frontend/dist/`).
-   - Host `frontend/dist/` on Vercel/Netlify/Cloudflare Pages with SPA rewrite fallback to `index.html`.
+### 1. Backend on Render (Single Web Service)
+
+Deploy `backend/` as a single **Render Web Service** (do **not** add a separate Render Background Worker; CIN lookups query `data.gov.in` live and bulk CIN imports remain disabled by default).
+
+- **Root Directory:** `backend`
+- **Runtime:** `Python 3` (pinned to `3.12` via [`backend/.python-version`](backend/.python-version))
+- **Build Command:**
+  ```bash
+  pip install -r requirements.txt
+  ```
+- **Start Command:**
+  ```bash
+  flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app
+  ```
+- **Health Check Path:** `/api/v1/health`
+
+**Required Environment Variables (Render Dashboard):**
+
+| Variable | Description / Value |
+| :--- | :--- |
+| `FLASK_ENV` | `production` |
+| `FLASK_APP` | `run.py` |
+| `SECRET_KEY` | Strong random secret key |
+| `DATABASE_URL` | Managed PostgreSQL URI (Render `postgres://` and `postgresql://` URIs are automatically normalized to `postgresql+psycopg://`) |
+| `DATA_GOV_API_KEY` | Your `data.gov.in` API key (never committed to Git) |
+| `DATA_GOV_API_BASE_URL` | `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` |
+| `FRONTEND_URL` | Deployed frontend URL(s) allowed for CORS (e.g., `https://<your-frontend-domain>`) |
+| `COMPANY_BULK_IMPORT_ENABLED` | `false` |
+| `ADMIN_IMPORT_TOKEN` | Secret bearer/`X-Admin-Token` value for protected administrative API routes |
+| `BULK_VALIDATE_LIVE_CIN_LIMIT` | `25` |
+| `DATA_GOV_LIVE_LOOKUP_TIMEOUT` | `15` |
+| `DATA_GOV_LIVE_LOOKUP_RETRIES` | `3` |
+| `DATA_GOV_MIN_INTERVAL_SECONDS` | `0.15` |
+| `LOG_LEVEL` | `INFO` |
+
+> **PostgreSQL Data Note:** `flask db upgrade` initializes the schema on a new PostgreSQL database. To carry over existing MCA LLP or fallback company records into a newly provisioned Render PostgreSQL database, transfer data securely via `pg_dump` / `pg_restore` or authorized administrative import after deploy.
+
+### 2. Frontend (Static Vite SPA)
+- Set `VITE_API_URL=https://<your-deployed-backend-domain>/api/v1`.
+- Build static bundle: `npm run build` (`frontend/dist/`).
+- Host `frontend/dist/` on Vercel/Netlify/Render Static Site with SPA rewrite fallback to `index.html`.
 
 ---
 

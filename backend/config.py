@@ -36,13 +36,29 @@ def _expand_dev_loopback_origins(origins: list[str]) -> list[str]:
     return expanded
 
 
+def normalize_database_url(
+    raw_url: str | None,
+    default: str = "postgresql+psycopg://localhost:5432/cin_checker",
+) -> str:
+    """Normalize PostgreSQL URL schemes for SQLAlchemy + Psycopg 3 without exposing or altering secrets."""
+    value = (raw_url or "").strip()
+    if not value:
+        return default
+    lowered = value.lower()
+    if lowered.startswith("postgres://"):
+        return "postgresql+psycopg://" + value[len("postgres://") :]
+    if lowered.startswith("postgresql://"):
+        return "postgresql+psycopg://" + value[len("postgresql://") :]
+    return value
+
+
 class BaseConfig:
     """Base application configuration loaded from environment variables."""
 
     SECRET_KEY = os.getenv("SECRET_KEY") or os.urandom(32).hex()
-    SQLALCHEMY_DATABASE_URI = os.getenv(
-        "DATABASE_URL",
-        "postgresql+psycopg://localhost:5432/cin_checker",
+    SQLALCHEMY_DATABASE_URI = normalize_database_url(
+        os.getenv("DATABASE_URL"),
+        default="postgresql+psycopg://localhost:5432/cin_checker",
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
@@ -87,9 +103,9 @@ class ProductionConfig(BaseConfig):
 class TestingConfig(BaseConfig):
     TESTING = True
     DEBUG = False
-    SQLALCHEMY_DATABASE_URI = os.getenv(
-        "TEST_DATABASE_URL",
-        os.getenv("DATABASE_URL", "postgresql+psycopg://localhost:5432/cin_checker_test"),
+    SQLALCHEMY_DATABASE_URI = normalize_database_url(
+        os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL"),
+        default="postgresql+psycopg://localhost:5432/cin_checker_test",
     )
 
 

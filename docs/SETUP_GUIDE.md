@@ -92,3 +92,14 @@ npm test
 npm run lint
 npm run build
 ```
+
+---
+
+## 6. Render Production Deployment Settings
+
+- **Root Directory:** `backend`
+- **Runtime:** `Python 3` (pinned to `3.12` via `backend/.python-version`)
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `flask db upgrade && gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT run:app`
+- **Health Check Path:** `/api/v1/health`
+- **Required Env Vars:** `FLASK_ENV=production`, `FLASK_APP=run.py`, `SECRET_KEY`, `DATABASE_URL` (`postgres://` / `postgresql://` normalized to `postgresql+psycopg://` automatically), `DATA_GOV_API_KEY`, `DATA_GOV_API_BASE_URL`, `FRONTEND_URL`, `COMPANY_BULK_IMPORT_ENABLED=false`, `ADMIN_IMPORT_TOKEN`, `LOG_LEVEL=INFO`.

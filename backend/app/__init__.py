@@ -4,7 +4,7 @@ import os
 from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
-from config import CONFIG_BY_NAME
+from config import CONFIG_BY_NAME, normalize_database_url
 from app.extensions import cors, db, migrate
 from app.routes import companies_bp, health_bp, imports_bp, llps_bp, stats_bp, validation_bp
 from app.schemas.response import build_error_response
@@ -19,6 +19,10 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
     app.config.from_object(config_cls)
     if config_overrides:
         app.config.update(config_overrides)
+
+    app.config["SQLALCHEMY_DATABASE_URI"] = normalize_database_url(
+        app.config.get("SQLALCHEMY_DATABASE_URI")
+    )
 
     _configure_logging(app)
 
