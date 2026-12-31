@@ -1,0 +1,205 @@
+Ran locate llp_master_data in Downloads and check env limits
+Ran check baseline PostgreSQL counts before changes
+Ran inspect llp_master_data CSV encoding, columns, and records
+Ran audit field lengths and dates across all 25,259 LLP rows
+Killed task Start Flask backend server on port 5000
+Killed task Start Vite frontend dev server on port 5173
+Ran update upload limits in backend/.env without exposing secrets
+Edited .env.example
+Edited config.py
+Edited __init__.py
+Edited llp.py
+Edited import_log.py
+Edited schema.sql
+Edited schema.sql
+Edited schema.sql
+Ran generate and apply migration for llps.district and rejected_rows
+Edited file_parser.py
+Edited llp_import_service.py
+Edited company_import_service.py
+Edited lookup_service.py
+Edited lookup_service.py
+Edited lookup_service.py
+Edited lookup_service.py
+Edited llps.py
+Edited imports.py
+Ran upload and import real 25,259 MCA LLP records via Flask API
+Ran inspect row 10050 in llp_master_data CSV
+Edited llp_import_service.py
+Edited api.js
+Edited ResultCard.jsx
+Edited Directory.jsx
+Edited Home.jsx
+Edited Datasets.jsx
+Ran run MCA LLP CSV retry upload and DB queries · Exited with code 1
+Ran execute MCA LLP retry import and verify DB counts
+Analyzed App.test.jsx:L1-100
+Analyzed App.test.jsx:L101-200
+Analyzed test_directory_and_stats.py:L1-93
+Analyzed test_import_pipeline.py:L101-190
+Analyzed App.test.jsx:L201-240
+Analyzed test_import_pipeline.py:L1-100
+Analyzed test_postgres_integration.py:L1-100
+Analyzed test_postgres_integration.py:L101-118
+Edited App.test.jsx
+Edited App.test.jsx
+Edited test_import_pipeline.py
+Edited test_directory_and_stats.py
+
+Error: API error (attempt 1): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": read tcp [2409:40f4:2118:30e9:557c:771f:2e99:c03a]:62803->[2001:4860:4847:400::]:443: wsarecv: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (Error ID: c630e86d-8eb2-4483-870d-565429483dca-650)
+
+Error: API error (attempt 2): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-651)
+
+Error: API error (attempt 3): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-652)
+
+Error: API error (attempt 4): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-653)
+
+Error: API error (attempt 5): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-654)
+
+Error: API error (attempt 6): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-655)
+
+Error: API error (attempt 7): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-656)
+
+Error: API error (attempt 8): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host (Error ID: c630e86d-8eb2-4483-870d-565429483dca-657)
+
+Error Unknown: There was a network issue connecting to the server, please try again. (Error ID: c630e86d-8eb2-4483-870d-565429483dca-658)
+
+Edited App.test.jsx
+Edited test_import_pipeline.py
+Edited test_postgres_integration.py
+Edited test_postgres_integration.py
+Ran run backend pytest suite · Exited with code 1
+Ran run frontend tests, ESLint and production build
+Analyzed file_parser.py:L1-100
+Analyzed llp_import_service.py:L90-180
+Analyzed llp_import_service.py:L175-195
+Checked task Run frontend tests, ESLint and production build
+Analyzed llp_import_service.py:L1-45
+Edited llp_import_service.py
+Edited llp_import_service.py
+Edited test_import_pipeline.py
+Checked task Run frontend tests, ESLint and production build
+Ran re-run backend pytest suite
+Analyzed task-667.log:L1-120
+Analyzed task-667.log:L1700-1830
+Edited App.test.jsx
+Checked task Run frontend tests, ESLint and production build
+Ran re-run frontend Vitest suite · Exited with code 1
+Analyzed README.md:L1-97
+Analyzed API_DOCUMENTATION.md:L1-100
+Analyzed DATABASE_DOCUMENTATION.md:L1-37
+Analyzed FUTURE_DATASET_INTEGRATION.md:L1-29
+Analyzed SETUP_GUIDE.md:L1-86
+Analyzed API_DOCUMENTATION.md:L90-101
+Checked task Re-run frontend Vitest suite
+Edited App.test.jsx
+Edited README.md
+Edited API_DOCUMENTATION.md
+Edited DATABASE_DOCUMENTATION.md
+Edited FUTURE_DATASET_INTEGRATION.md
+Edited SETUP_GUIDE.md
+Edited SETUP_GUIDE.md
+Ran run backend pytest and data.gov.in connectivity test
+Ran run frontend test, ESLint and production build · Exited with code 1
+
+Running the full verification suite now (`pytest` — 48/48 passed — plus live `data.gov.in` connectivity, Vitest frontend tests, ESLint, and Vite production build). Waiting for the background verification commands to finish.
+
+Analyzed output.txt:L380
+Analyzed output.txt:L220-320
+Analyzed task-718.log:L377
+Analyzed task-718.log:L315-377
+Edited App.test.jsx
+Ran re-run frontend test, ESLint and production build
+
+Waiting for the updated frontend test suite, ESLint, and Vite production build to finish.
+
+Running start Flask API server daemon
+Running start frontend production preview server daemon
+Ran verify live HTTP API, 5.18MB multipart upload, and frontend preview
+Checked task Start Flask API server daemon
+Checked task Start frontend production preview server daemon
+Ran inspect Git branch, ignores and working tree
+Ran commit and push feature/data-integration-dashboard to GitHub
+
+Finalizing GitHub push verification on `feature/data-integration-dashboard` (`a44f309`) — waiting for remote branch check to finish.
+
+Completed end-to-end MCA LLP dataset integration, multipart upload fixes, live PostgreSQL verification, full test/lint/build checks, and GitHub push on `feature/data-integration-dashboard`.
+
+**Live Localhost Preview (running now):**
+- Frontend UI: `http://localhost:5173/` (`vite preview` serving the built production bundle)
+- Flask API Health: `http://127.0.0.1:5000/api/v1/health`
+
+---
+
+### 1. Exact MCA File Path
+- `C:\Users\HP\Downloads\llp_master_data_2026-12-31.csv` (original file preserved unchanged)
+
+### 2. File Size & Record Count
+- **Size:** `5,429,444` bytes (`5.18 MB`), UTF-8 with BOM (`utf-8-sig`)
+- **Total Records:** `25,259` rows (`0` missing LLPINs, `0` duplicate LLPINs, `0` invalid LLPINs)
+- **Columns (9):** `LLPin`, `LLP  Name` *(note double space)*, `Company Registration Date`, `Company ROC`, `Company State`, `Company District`, `Company Status`, `Company Industrial Classification`, `Company Address`
+
+### 3. Upload Error Root Cause & Fix
+- **Root Cause:**
+  1. `backend/.env` constrained `MAX_CONTENT_LENGTH=1048576` (`1 MB`), rejecting both the `5.18 MB` file and split `~2.61 MB` CSVs with HTTP `413`.
+  2. [file_parser.py](file:///d:/CIN%20CHECKER/backend/app/services/file_parser.py) defaulted to `5,000` rows per upload (`MAX_UPLOAD_ROWS`).
+  3. [api.js](file:///d:/CIN%20CHECKER/frontend/src/services/api.js) configured a global `'Content-Type': 'application/json'` header and set `'Content-Type': 'multipart/form-data'` manually on upload calls without a multipart boundary.
+- **Fix Applied:**
+  - Updated upload limits in `backend/.env`, [.env.example](file:///d:/CIN%20CHECKER/backend/.env.example), and [config.py](file:///d:/CIN%20CHECKER/backend/config.py) to `MAX_UPLOAD_FILE_BYTES=26214400` (`25 MB`), `MAX_CONTENT_LENGTH=27262976` (`26 MB`), and `MAX_UPLOAD_ROWS=100000`, with dynamic MB reporting in [__init__.py](file:///d:/CIN%20CHECKER/backend/app/__init__.py).
+  - Updated [api.js](file:///d:/CIN%20CHECKER/frontend/src/services/api.js) with an Axios request interceptor that deletes `Content-Type` whenever the payload is `FormData` so the browser generates the exact `multipart/form-data; boundary=...` header, alongside `onUploadProgress` support and a 300s upload timeout.
+  - Added Alembic migration [5abcde9f7356_add_llp_district_and_rejected_report.py](file:///d:/CIN%20CHECKER/backend/migrations/versions/5abcde9f7356_add_llp_district_and_rejected_report.py) ([schema.sql](file:///d:/CIN%20CHECKER/database/schema.sql)) adding `llps.district`, `ix_llps_roc_code`, and `dataset_imports.rejected_rows`, plus preview (`POST /api/v1/import/preview`) and downloadable rejected CSV error reports (`GET /api/v1/imports/<id>/errors/export`) wired into [Datasets.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Datasets.jsx).
+  - **Live HTTP Verification:** Sent the full `5.18 MB` CSV over `multipart/form-data` to `POST http://127.0.0.1:5000/api/v1/import/preview` → HTTP `200` in `0.59s` (`25,259` rows parsed, all 9 columns auto-mapped including `LLP  Name` and `Company District`).
+
+### 4. PostgreSQL Counts Before & After Import
+- **Before MCA LLP Import:** `companies = 10`, `llps = 0`
+- **After Import 14 (`PARTIAL`, initial strict `llp_name` check):** `companies = 10`, `llps = 25,258` (`AAY-4691` rejected because `LLP  Name` was `'null'`)
+- **After Allowing Nullable `llp_name` & Import 15 (`COMPLETED`, `2.65s`):** `companies = 10`, `llps = 25,259`
+- **PostgreSQL Distribution Queries:**
+  - **LLP States:** `Tamil Nadu`: `25,259`
+  - **LLP ROCs:** `ROC Chennai`: `19,561`, `ROC Coimbatore`: `5,698`
+  - **Company States:** `GJ`: `10`
+  - **Company ROCs:** `ROC Ahmedabad`: `10`
+
+### 5. Inserted, Updated, Skipped & Failed Counts
+| Import ID | Dataset | Status | Total | Inserted | Updated | Skipped | Failed |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `1` | `RoC Company Master Data (data.gov.in)` (`API`) | `COMPLETED` | 10 | 10 | 0 | 0 | 0 |
+| `14` | `LLP Master Dataset Upload` (`CSV`) | `PARTIAL` | 25,259 | 25,258 | 0 | 0 | 1 (`AAY-4691`) |
+| `15` | `LLP Master Dataset Upload` (`CSV` retry) | `COMPLETED` | 25,259 | 1 (`AAY-4691`) | 0 | 25,258 | 0 |
+
+Re-uploading the full dataset in Import 15 verified non-destructive duplicate handling (`25,258` existing records skipped unchanged, `0` failed, missing `AAY-4691` inserted).
+
+### 6. LLP Search & Export Verification
+- `GET http://127.0.0.1:5000/api/v1/llps/AAY-4691` → HTTP `200`, `database_status: "FOUND"`, `district: "Coimbatore"`, `roc_code: "ROC Coimbatore"`, `llp_name: null`.
+- `GET http://127.0.0.1:5000/api/v1/llps?district=Coimbatore&per_page=5` → HTTP `200`, `total: 3658` matching Coimbatore LLPs.
+- `GET http://127.0.0.1:5000/api/v1/llps/export?district=Coimbatore&per_page=5` → HTTP `200`, `3,659` CSV lines (`text/csv`).
+- `GET http://127.0.0.1:5000/api/v1/imports/14/errors/export` → HTTP `200`, `2` CSV lines (header + rejected row detail).
+
+### 7. Company Search & `data.gov.in` API Verification
+- `python test_data_gov_api.py` → HTTP `200`, API status `ok`, `1` record returned, `total: 3,738,721`, all `16` expected fields verified using `User-Agent: CIN-LLPIN-Checker/1.0`.
+- `GET http://127.0.0.1:5000/api/v1/companies/U28100GJ1971PTC098778` → HTTP `200`, `database_status: "FOUND"`, `NIRAYU PRIVATE LIMITED`.
+- `GET http://127.0.0.1:5000/api/v1/companies/export?per_page=5` → HTTP `200`, `11` CSV lines.
+- `POST http://127.0.0.1:5000/api/v1/validate` with `["U28100GJ1971PTC098778", "AAY-4691", "ZZZ-0000", "INVALID123"]` → HTTP `200` returning `[("U28100GJ1971PTC098778", "VALID_FORMAT", "FOUND"), ("AAY-4691", "VALID_FORMAT", "FOUND"), ("ZZZ-0000", "VALID_FORMAT", "NOT_FOUND"), ("INVALID123", "UNKNOWN_IDENTIFIER", "NOT_CHECKED")]`.
+
+### 8. Dashboard Verification
+- `GET http://localhost:5173/` → HTTP `200`, serving built assets `/assets/index-CF8AcvVQ.js` and `/assets/index-8B-HBKTu.css`.
+- `GET http://127.0.0.1:5000/api/v1/stats` → HTTP `200`, reporting `total_companies: 10`, `active_companies: 10`, `total_llps: 25259`, `active_llps: 22665`, `llp_state_distribution: Tamil Nadu (25259)`, `llp_roc_distribution: ROC Chennai (19561), ROC Coimbatore (5698)`.
+
+### 9. Backend & Frontend Test Results
+- **Backend (`pytest -v` in [backend/tests/](file:///d:/CIN%20CHECKER/backend/tests/)):** **48 passed in 2.40s** (including live PostgreSQL reads against `cin_checker` and rollback-isolated non-destructive upsert/duplicate retry tests).
+- **Frontend (`npm test` / `vitest run` in [App.test.jsx](file:///d:/CIN%20CHECKER/frontend/src/tests/App.test.jsx)):** **3 test files passed, 8 tests passed in 9.87s**.
+
+### 10. ESLint & Production Build Results
+- `npm run lint` (`eslint .`): exited `0` cleanly (no errors or warnings).
+- `npm run build` (`vite build`): succeeded in `11.65s` (`dist/index.html` `0.78 kB`, `dist/assets/index-8B-HBKTu.css` `14.94 kB`, `dist/assets/index-CF8AcvVQ.js` `424.00 kB`).
+
+### 11. GitHub Commit Hash & Push Status
+- **Repository:** `https://github.com/Thirumugilathavan/CIIN-CHECKER`
+- **Branch:** `feature/data-integration-dashboard`
+- **Commit SHA:** `a44f3095396f1f0d49bf736a8e63d604e7d96744` (`27 files changed, 1498 insertions(+), 339 deletions(-)`)
+- **Push Status:** Verified pushed via `git push -u origin feature/data-integration-dashboard` and `git ls-remote --heads origin feature/data-integration-dashboard`. Confirmed `backend/.env` and `frontend/.env` remain ignored by [.gitignore](file:///d:/CIN%20CHECKER/.gitignore).
+
+### 12. Remaining Issues & Notes
+- **Imported Dataset Scope:** Local PostgreSQL holds `10` controlled sample company records from `data.gov.in` (full `3.73M+` backfill is intentionally capped at `100` per API sync request) and all `25,259` Tamil Nadu LLPs from your manual MCA CSV.
+- **MCA CDM LLP Source:** Direct LLP lookup/export on `mcacdm.nic.in` remains CAPTCHA-gated, so bulk LLP updates continue via authenticated `.csv`/`.xlsx` uploads in [Datasets.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Datasets.jsx).
+- **Production Auth:** `ADMIN_IMPORT_TOKEN` is currently unset (development loopback-only guard); set a strong `ADMIN_IMPORT_TOKEN` in environment config before any non-local deployment.

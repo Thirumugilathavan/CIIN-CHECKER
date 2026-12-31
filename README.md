@@ -64,7 +64,8 @@ CIIN-CHECKER/
 │   └── tests/                    # Pytest unit, API, and PostgreSQL integration suites
 ├── database/                     # Reference SQL schema (schema.sql) and unseeded template (sample_data.sql)
 ├── docs/                         # API, database, setup, and MCA format research documentation
-├── ai-chats/                     # Reserved for original unedited AI conversation Markdown exports
+├── ai-chats/                     # Original unedited AI conversation Markdown export & assets
+│   ├── Explain CIN Checker_.md
 │   └── README.md
 ├── vercel.json                   # Vercel Services config (frontend Vite + backend Flask + top-level rewrites)
 ├── .vercelignore                 # Excludes local .env files, venv, node_modules & test artifacts
@@ -286,5 +287,5 @@ Track final submission readiness in [`SUBMISSION_CHECKLIST.md`](SUBMISSION_CHECK
 
 1. **Live Application URL:** `[INSERT VERIFIED PUBLIC DEPLOYMENT URL HERE]`
 2. **Public GitHub Repository:** https://github.com/Thirumugilathavan/CIIN-CHECKER
-3. **Complete AI Chats:** Raw Markdown conversation exports to be uploaded manually by the author into [`ai-chats/`](ai-chats/README.md)
+3. **Complete AI Chats:** Original conversation export added in [`ai-chats/Explain CIN Checker_.md`](ai-chats/Explain%20CIN%20Checker_.md) (plus technical log in [`AI_CHATS.md`](AI_CHATS.md))
 4. **Project Demonstration Video:** `[INSERT PROJECT DEMONSTRATION VIDEO LINK HERE]`

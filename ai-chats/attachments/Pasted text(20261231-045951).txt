@@ -1,0 +1,185 @@
+Ran inspect Git state and current PostgreSQL tables
+Searched site:mcacdm.nic.in "company-master-details" OR "LLP" master details dataset
+Searched site:data.gov.in "LLP" "Master Data" OR "LLPIN" MCA resource API
+Ran switch to feature branch and inspect mcacdm.nic.in page · Exited with code 1
+Ran inspect data.gov.in schema field types and metadata
+Ran check mcacdm.nic.in without www prefix · Exited with code 1
+Searched "data.gov.in/resource" "LLP" OR "Limited Liability Partnership" "LLPIN" "Master Data"
+Searched "mcacdm.nic.in" "LLP" OR "company-master-details" download CSV Excel MCA
+Ran inspect mcacdm.nic.in HTML for LLP links and downloads
+Analyzed company.py:L1-71
+Analyzed llp.py:L1-52
+Analyzed data_source.py:L1-33
+Analyzed import_log.py:L1-42
+Ran apply existing 0001 Alembic migration to PostgreSQL
+Ran inspect public form labels on mcacdm.nic.in LLP tab
+Edited requirements.txt
+Edited .env.example
+Edited config.py
+Edited config.py
+Edited company.py
+Edited llp.py
+Edited import_log.py
+Edited schema.sql
+Ran install openpyxl, generate and apply 0002 migration
+Checked task Install openpyxl, generate and apply 0002 migration
+Analyzed a3eb37044752_add_master_data_and_import_tracking_.py:L1-82
+Ran verify PostgreSQL tables, indexes, and constraints
+Created auth.py
+Created data_gov_client.py
+Created file_parser.py
+Created company_import_service.py
+Created llp_import_service.py
+Edited lookup_service.py
+Edited health.py
+Edited companies.py
+Edited llps.py
+Created imports.py
+Edited __init__.py
+Edited __init__.py
+Edited __init__.py
+Ran run controlled 10-record company import into PostgreSQL
+Edited api.js
+Edited Navbar.jsx
+Edited ResultCard.jsx
+Edited dashboard.css
+Edited responsive.css
+Edited responsive.css
+Edited Home.jsx
+Created Directory.jsx
+Created Datasets.jsx
+Edited About.jsx
+Edited App.jsx
+Edited Datasets.jsx
+Edited Datasets.jsx
+Edited Datasets.jsx
+Edited test_health.py
+Created test_import_pipeline.py
+Created test_directory_and_stats.py
+Created test_postgres_integration.py
+Edited App.test.jsx
+Canceled execute backend Pytest and frontend Vitest/lint/build
+Checked task Execute backend Pytest and frontend Vitest/lint/build
+Analyzed task-499.log:L1-415
+Checked task Execute backend Pytest and frontend Vitest/lint/build
+Edited lookup_service.py
+Edited test_import_pipeline.py
+Edited test_postgres_integration.py
+Edited test_postgres_integration.py
+Edited test_postgres_integration.py
+Killed task Execute backend Pytest and frontend Vitest/lint/build
+Ran re-run full backend and frontend test and build suite
+Analyzed task-512.log:L50-215
+Checked task Re-run full backend and frontend test and build suite
+Edited test_postgres_integration.py
+Ran run full backend Pytest suite
+Canceled start Flask server for live E2E check
+Canceled start Vite preview server for live E2E check
+Ran verify live E2E endpoints against PostgreSQL and preview build
+Killed task Start Flask server for live E2E check
+Killed task Start Vite preview server for live E2E check
+Edited README.md
+Edited API_DOCUMENTATION.md
+Edited DATABASE_DOCUMENTATION.md
+Edited SETUP_GUIDE.md
+Edited FUTURE_DATASET_INTEGRATION.md
+Ran run final tests, build, and git status check
+Checked task Run final tests, build, and git status check
+
+Error: API error (attempt 1): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": read tcp [2409:40f4:2118:30e9:557c:771f:2e99:c03a]:60805->[2001:4860:4845:400::]:443: wsarecv: An established connection was aborted by the software in your host machine. (Error ID: c630e86d-8eb2-4483-870d-565429483dca-543)
+
+Ran check git diff summary
+Checked task Run final tests, build, and git status check
+Ran commit and push feature branch to GitHub
+
+The **CIN & LLPIN Checker** full-stack application now integrates PostgreSQL 19 (`cin_checker`), the official `data.gov.in` Company Master Data API, an administrative CSV/XLSX import pipeline (including MCA CDM LLP master data uploads), expanded Flask REST APIs, and a live database-backed React dashboard.
+
+---
+
+### 1. Database Connection & Schema Status — **COMPLETED**
+- **Live PostgreSQL Connection:** Verified on `localhost:5432` (`cin_checker`, user `postgres`, PostgreSQL 19.0, `psycopg` 3.3.11).
+- **Tables & Constraints Verified in PostgreSQL:**
+  - `data_sources`
+  - `dataset_imports`
+  - `companies` (unique index `ix_companies_cin` + indexes on `company_name`, `company_status`, `company_class`, `company_category`, `state_code`, `registered_state`, `nic_code`, `source_id`)
+  - `llps` (unique index `ix_llps_llpin` + indexes on `llp_name`, `llp_status`, `registered_state`, `source_id`)
+  - `alembic_version`
+- **Migrations Applied (`flask db upgrade`):**
+  1. `0001_initial_schema` (base schema)
+  2. `a3eb37044752` (`add master data and import tracking fields`: added `registered_office_address`, `indian_foreign_company`, `nic_code`, `industrial_classification`, `raw_source_data` on `companies`; LLP address/contribution/partner/activity fields on `llps`; `import_type`, `started_at`, `completed_at`, `skipped_records`, `error_summary` on `dataset_imports`).
+
+---
+
+### 2. Company Data Source & Import Status — **COMPLETED**
+- **Official Source:** `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` (*Registrars of Companies (RoC)-wise Company Master Data*).
+- **Mapped Fields:** All 16 verified source fields are normalized and stored (`CIN`, `CompanyName`, `CompanyROCcode`, `CompanyCategory`, `CompanySubCategory`, `CompanyClass`, `AuthorizedCapital`, `PaidupCapital`, `CompanyRegistrationdate_date`, `Registered_Office_Address`, `Listingstatus`, `CompanyStatus`, `CompanyStateCode`, `CompanyIndian/Foreign Company`, `nic_code`, `CompanyIndustrialClassification`) plus `raw_source_data`, `source_id`, and `last_verified_at`.
+  - Real payload handling verified: lowercase `CompanyStateCode` (e.g., `"gujarat"`) normalizes into `registered_state` (`"Gujarat"`) and derives 2-letter `state_code` (`"GJ"`) from `CIN[6:8]`; `"NA"` values map safely to `None` / fallback CIN NIC segment.
+- **Controlled Import Verified:** Ran a controlled **10-record** import (`limit=10, page_size=10, offset=0`):
+  - **Genuine Company Records Imported into PostgreSQL:** **10** (`inserted: 10, updated: 0, skipped: 0, failed: 0, status: COMPLETED`), including `U27900GJ2025PTC166696` (*EMSGLOB TECHNOLOGIES PRIVATE LIMITED*).
+  - **Coverage Note:** Portal metadata reports baseline coverage up to 3 November 2023 alongside periodic updates (`updated_date` `2026-10-13T09:47:32Z`, total API records `3,738,721`); only the 10 imported records reside in local PostgreSQL.
+
+---
+
+### 3. LLP Data Source & Integration Status — **PARTIALLY COMPLETED (Pipeline Implemented; 0 Live LLP Rows Imported)**
+- **Source Investigation (`https://mcacdm.nic.in/company-master-details`):** Confirmed the official MCA Corporate Data Management *LLP Master Details* tab exports CSV/Excel files behind an interactive CAPTCHA (`captcha.php?context=llp`) with no unauthenticated public REST API.
+- **Implemented Workflow:** Built [llp_import_service.py](file:///d:/CIN%20CHECKER/backend/app/services/llp_import_service.py) and [file_parser.py](file:///d:/CIN%20CHECKER/backend/app/services/file_parser.py) supporting `.csv` and `.xlsx` uploads via `POST /api/v1/import/llps/upload` (validating LLPINs via `validate_llpin()`, deduplicating, logging errors, and upserting by `llpin`).
+- **Current PostgreSQL LLP Count:** **0 genuine LLP rows** imported yet because no user-downloaded official MCA CDM LLP export file is present in the workspace. (End-to-end LLP upsert logic was verified inside an isolated PostgreSQL rollback test.)
+
+---
+
+### 4. Backend API Endpoints Implemented
+- `GET /api/v1/health` ([health.py](file:///d:/CIN%20CHECKER/backend/app/routes/health.py)) — DB health, `database_name`, `data_gov_configured`, `admin_auth_mode`
+- `POST /api/v1/validate` ([validation.py](file:///d:/CIN%20CHECKER/backend/app/routes/validation.py)) — Bulk CIN/LLPIN validation (max 500) + PostgreSQL lookup
+- `GET /api/v1/companies`, `GET /api/v1/companies/export`, `GET /api/v1/companies/<cin>` ([companies.py](file:///d:/CIN%20CHECKER/backend/app/routes/companies.py))
+- `GET /api/v1/llps`, `GET /api/v1/llps/export`, `GET /api/v1/llps/<llpin>` ([llps.py](file:///d:/CIN%20CHECKER/backend/app/routes/llps.py))
+- `GET /api/v1/stats` ([stats.py](file:///d:/CIN%20CHECKER/backend/app/routes/stats.py)) — Live PostgreSQL counts, status/category/class/state distributions, recent imports, and import totals
+- `GET /api/v1/imports`, `GET /api/v1/imports/<id>`, `GET /api/v1/sources` ([imports.py](file:///d:/CIN%20CHECKER/backend/app/routes/imports.py))
+- Protected Admin Imports (`require_admin_access`):
+  - `POST /api/v1/import/company-master` (1–100 records/request)
+  - `POST /api/v1/import/companies/upload` (`.csv` / `.xlsx`)
+  - `POST /api/v1/import/llps/upload` (`.csv` / `.xlsx`)
+
+---
+
+### 5. Frontend Features Connected & Real-Data Verification
+- **Dashboard ([Home.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Home.jsx)):** Connected to `/api/v1/stats` and `/api/v1/health` showing live PostgreSQL totals (`10` companies, `0` LLPs, `10` active companies, Gujarat distribution, import log `#1`, and database readiness).
+- **Bulk Checker ([Checker.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Checker.jsx)):** Connected to `/api/v1/validate` with updated [ResultCard.jsx](file:///d:/CIN%20CHECKER/frontend/src/components/ResultCard.jsx) displaying all imported company & LLP fields plus RFC 4180 CSV export.
+- **Directory & Search ([Directory.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Directory.jsx)):** Connected to `/api/v1/companies`, `/api/v1/companies/<cin>`, `/api/v1/llps`, `/api/v1/llps/<llpin>`, and server CSV exports.
+- **Datasets ([Datasets.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Datasets.jsx)):** Connected to `/api/v1/import/*`, `/api/v1/imports`, and `/api/v1/sources` with optional in-memory `X-Admin-Token` input.
+- **Live E2E HTTP Verification:** Verified built Vite preview (`http://127.0.0.1:4173`) + live Flask (`http://127.0.0.1:5000`) + PostgreSQL (`cin_checker`) together across `/api/v1/health` (`200`), `/api/v1/stats` (`total_companies: 10`), `/api/v1/companies?q=EMSGLOB` (`200`), `/api/v1/companies/U27900GJ2025PTC166696` (`FOUND`), `/api/v1/companies/export` (`text/csv`), `/api/v1/llps` (`total: 0`), `/api/v1/llps/AAA-1234` (`404 NOT_FOUND`), `/api/v1/validate` (`FOUND` / `NOT_FOUND` / `NOT_CHECKED`), `/api/v1/imports`, and `/api/v1/sources`. *(Note: Live browser tab visual walkthrough was not re-run after adding `/directory` and `/datasets` due to earlier browser takeover stop; UI routing and rendering were verified via Vitest + RTL and live HTTP checks.)*
+
+---
+
+### 6. Test Results & Build Status
+- **Backend Pytest (`.\venv\Scripts\pytest -v`):** **45 passed in 1.26s** (unit validators, file parser, secret redaction, admin token security, mocked routes, live PostgreSQL read E2E, and rollback-isolated PostgreSQL company/LLP upsert tests).
+- **Frontend Vitest (`npm test`):** **3 files, 7 tests passed** ([App.test.jsx](file:///d:/CIN%20CHECKER/frontend/src/tests/App.test.jsx), [exportCSV.test.js](file:///d:/CIN%20CHECKER/frontend/src/tests/exportCSV.test.js), [formatters.test.js](file:///d:/CIN%20CHECKER/frontend/src/tests/formatters.test.js)).
+- **Frontend ESLint (`npm run lint`):** Passed with **0 errors**.
+- **Frontend Production Build (`npm run build`):** Built cleanly in `5.92s` (`dist/index.html`, JS `417.75 kB`, CSS `14.94 kB`).
+
+---
+
+### 7. Security & Performance Measures
+- `DATA_GOV_API_KEY`, `DATABASE_URL`, and `ADMIN_IMPORT_TOKEN` reside exclusively server-side in `backend/.env` (verified ignored via `.gitignore:28:backend/.env`).
+- API error handlers sanitize `api-key` strings before raising/logging; CSV exports apply formula-injection neutralization.
+- Administrative import endpoints use constant-time `X-Admin-Token` validation when configured, block unauthenticated production imports, and restrict unauthenticated dev imports to loopback (`127.0.0.1` / `::1`).
+- Note: Full multi-user/session authentication is not yet implemented; configure `ADMIN_IMPORT_TOKEN` in `.env` prior to public deployment.
+
+---
+
+### 8. Files Created or Modified
+- **Created:** [auth.py](file:///d:/CIN%20CHECKER/backend/app/utils/auth.py), [data_gov_client.py](file:///d:/CIN%20CHECKER/backend/app/services/data_gov_client.py), [file_parser.py](file:///d:/CIN%20CHECKER/backend/app/services/file_parser.py), [company_import_service.py](file:///d:/CIN%20CHECKER/backend/app/services/company_import_service.py), [llp_import_service.py](file:///d:/CIN%20CHECKER/backend/app/services/llp_import_service.py), [imports.py](file:///d:/CIN%20CHECKER/backend/app/routes/imports.py), [a3eb37044752_add_master_data_and_import_tracking_.py](file:///d:/CIN%20CHECKER/backend/migrations/versions/a3eb37044752_add_master_data_and_import_tracking_.py), [test_data_gov_api.py](file:///d:/CIN%20CHECKER/backend/test_data_gov_api.py), [test_import_pipeline.py](file:///d:/CIN%20CHECKER/backend/tests/test_import_pipeline.py), [test_directory_and_stats.py](file:///d:/CIN%20CHECKER/backend/tests/test_directory_and_stats.py), [test_postgres_integration.py](file:///d:/CIN%20CHECKER/backend/tests/test_postgres_integration.py), [Directory.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Directory.jsx), [Datasets.jsx](file:///d:/CIN%20CHECKER/frontend/src/pages/Datasets.jsx).
+- **Modified:** [backend/.env.example](file:///d:/CIN%20CHECKER/backend/.env.example), [backend/config.py](file:///d:/CIN%20CHECKER/backend/config.py), [backend/requirements.txt](file:///d:/CIN%20CHECKER/backend/requirements.txt), [backend/app/__init__.py](file:///d:/CIN%20CHECKER/backend/app/__init__.py), models (`company.py`, `llp.py`, `import_log.py`), routes (`__init__.py`, `health.py`, `companies.py`, `llps.py`), [lookup_service.py](file:///d:/CIN%20CHECKER/backend/app/services/lookup_service.py), [test_health.py](file:///d:/CIN%20CHECKER/backend/tests/test_health.py), [schema.sql](file:///d:/CIN%20CHECKER/database/schema.sql), frontend (`api.js`, `App.jsx`, `Navbar.jsx`, `ResultCard.jsx`, `Home.jsx`, `About.jsx`, `dashboard.css`, `responsive.css`, `App.test.jsx`), and docs (`README.md`, `API_DOCUMENTATION.md`, `DATABASE_DOCUMENTATION.md`, `SETUP_GUIDE.md`, `FUTURE_DATASET_INTEGRATION.md`).
+
+---
+
+### 9. Git Commit & Push Details
+- **Official Repository:** `https://github.com/Thirumugilathavan/CIIN-CHECKER.git`
+- **Branch Pushed:** `feature/data-integration-dashboard` (`main` untouched pending your approval to merge)
+- **Latest Commit:** `b126c2859b53b98c98fe925d4d6eccdf98b79a58` (`b126c28`)
+- **Push Verification:** **Succeeded** — verified via `git ls-remote origin`.
+
+---
+
+### 10. Remaining Blockers / Manual Steps
+1. **Official LLP Data Ingestion:** Manually download an official LLP Master Details `.csv` / `.xlsx` file from `https://mcacdm.nic.in/company-master-details` (requires solving the site CAPTCHA) and upload it on `/datasets` to populate real LLP records.
+2. **Pull Request / Merge Approval:** Review `feature/data-integration-dashboard` on GitHub and approve merging into `main` when ready.
