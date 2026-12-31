@@ -203,12 +203,12 @@ All secrets live strictly in server-side environment variables or untracked loca
 - **Backend Unit, API & Integration Tests (`d:\CIN CHECKER\backend\venv\Scripts\pytest -v`):**
   - **Result:** **`74 passed`**, zero skipped or failed tests across `15` test modules (adding `test_validation_rules_sync.py` covering shared rule sync, `BAD-CIN` generic-unknown heuristic fix, security headers `X-Content-Type-Options`/`X-Frame-Options`/`Referrer-Policy`, double-CIN hint, and Tamil Nadu LLP coverage disclosures).
 - **Frontend Unit, UI Interaction, Lint & Build Checks (`d:\CIN CHECKER\frontend`):**
-  - `npm test` (`vitest run` on Vitest `4.1.12`): **`5` test files passed, `34` tests passed** (including `BAD-CIN` heuristic regression, `AAY-4691` tooltip, Tamil Nadu coverage disclosure, and `Stop` cancellation / stale-response guard).
+  - `npm test` (`vitest run` on Vitest `4.1.12` with `happy-dom` environment): **`5` test files passed, `34` tests passed** (including `BAD-CIN` heuristic regression, WCAG `Escape`-dismissible right-aligned `AAY-4691` tooltip, Tamil Nadu coverage disclosure, and `Stop` cancellation / stale-response guard).
   - `npm run lint` (`eslint .`): **passed (`0` errors)**.
   - `npm run build` (`vite build`): **built cleanly** (`dist/index.html`, CSS/JS production assets emitted).
-- **Dependency Security Audit (`npm audit`):**
-  - `npm audit --omit=dev`: **`0` vulnerabilities** across all shipped production packages.
-  - Full `npm audit` (including devDependencies): upgrading `vitest` (`4.1.12`) & `jsdom` (`26.1.0`) eliminated earlier `critical` (`tinypool`) and `moderate` (`@vitest/mocker`) dev CVEs; `2` high dev-only `jsdom`/`parse5` notices remain because `jsdom@27` requires `Node >=20.19.0` (local host uses `Node v20.18.0`).
+- **Dependency Security Audit (`pip` OSV + `npm audit`):**
+  - Backend PyPI OSV scan + `pip check`: **`33` packages checked, `0` known vulnerabilities**, `No broken requirements found`.
+  - Frontend `npm audit --omit=dev`: **`0` vulnerabilities** across all shipped production packages; Vitest active environment switched to `happy-dom@21.0.4` (`0` critical/moderate CVEs; `2` high dev-only notices remain only from `vitest`'s optional `jsdom@26`/`parse5` peer retained in lockfile under `Node v20.18.0`).
 - **Measured Throughput Benchmarks (`POST /api/v1/validate`):**
   - *PostgreSQL LLP batch (`5`–`200` real indexed LLPINs + invalid control):* `5` -> `106.9 ms`, `25` -> `95.4 ms`, `50` -> `83.4 ms`, `100` -> `86.6 ms`, `200` -> `106.8 ms` (near-constant batched SQL lookup).
   - *Live `data.gov.in` API CIN batch (`5` identifiers: `3` unique live CINs + `1` duplicate + `1` `BAD-CIN`):* `2926.4 ms` over persistent HTTP keep-alive session.
@@ -243,6 +243,7 @@ The complete Git history on `feature/data-integration-dashboard` traces the exac
 | 13 | `2026-12-31 19:38` | `bb2ca31` | **Official Vercel Services Migration & Cleanup** | Replaced duplicate root wrappers (`api/index.py`, root `requirements.txt`, root `.python-version`) with two-service root `vercel.json` (`services.frontend` Vite + `services.backend` Flask `run.py` + top-level rewrites), fixed `VERCEL=1` `FLASK_ENV` load order in `backend/run.py`, validated against `openapi.vercel.sh/vercel.json`, and smoke-tested live against Render DB (`70` pytest + `31` Vitest pass). | `vercel.json`, `backend/run.py`, `backend/tests/test_vercel_entrypoint.py`, `README.md`, `docs/SETUP_GUIDE.md` |
 | 14 | `2026-12-31 19:58` | `d12920a` | **Original Chat Archive Preservation (`ai-chats/`)** | Extracted verbatim original ChatGPT Markdown export (`Explain CIN Checker_.md`, `343.8 KB`), 9 PNG screenshots, and text/webp attachments into `ai-chats/` while excluding the 5.4 MB raw MCA dataset CSV dump from Git. | `ai-chats/Explain CIN Checker_.md`, `ai-chats/README.md`, `SUBMISSION_CHECKLIST.md`, `README.md` |
 | 15 | `2026-12-31 19:59` | `6cc0d1b` | **Engineering Chronicle & Decision Log (`AI_CHATS.md`)** | Added comprehensive Git-verified engineering chronicle, DB/API/deployment architecture reference, and chronological decision index distinct from the verbatim archive. | `AI_CHATS.md` |
+| 16 | `2026-12-31 20:49` | `5053af8` | **Validation Sync, Throughput, Coverage & Mobile Polish** | Shared `validation_rules.json` via `sync_validation_rules.py`, fixed `BAD-CIN` heuristic (`UNKNOWN`), added HTTP keep-alive & lock-free throttle + `CIN_CHUNK_SIZE=15`/`LLPIN_CHUNK_SIZE=100`, added TN 25,259 coverage notices, fixed `/guide` mobile Grid overflow, added `docs/DEMO_SCRIPT.md`, and upgraded Vitest `4.1.12`. | `validation_rules.json`, `scripts/sync_validation_rules.py`, `backend/app/*`, `frontend/src/*`, `docs/DEMO_SCRIPT.md` |
 
 ---
 

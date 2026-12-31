@@ -17,8 +17,8 @@ Use this checklist to verify all four required submission deliverables for **CIN
 - [x] `backend/.env` and `frontend/.env` excluded by `.gitignore` and verified untracked
 - [x] Authoritative shared validation rules synchronized via `validation_rules.json` (`scripts/sync_validation_rules.py --check`) and heuristic fix for short hyphenated non-LLPIN words (`BAD-CIN` -> `UNKNOWN`)
 - [x] Backend pytest suite passing (`74` passed in latest session run)
-- [x] Frontend Vitest suite passing (`5` test files, `34` tests on Vitest `4.1.12`), ESLint clean (`0` errors), and production Vite build clean
-- [x] Production npm dependencies audited at `0` vulnerabilities (`npm audit --omit=dev`); dev-only `vitest` CVE mitigated (`0` critical/moderate dev CVEs; `2` high dev-only `jsdom@26`/`parse5` notices remain under Node `20.18.0`)
+- [x] Frontend Vitest suite passing (`5` test files, `34` tests on Vitest `4.1.12` + `happy-dom`), ESLint clean (`0` errors), and production Vite build clean
+- [x] Security audits verified: `0` PyPI OSV vulnerabilities (`33` backend packages, `pip check` clean); `0` shipped production npm vulnerabilities (`npm audit --omit=dev`); active Vitest runner uses `happy-dom@21.0.4` (`2` high dev-only notices on `vitest`'s optional transitive `jsdom@26`/`parse5` under Node `20.18.0`)
 - [x] Render PostgreSQL 18.7 (`cin-checker-db`) migrated at exact parity (`100` fallback CIN rows, `25,259` Tamil Nadu MCA LLP rows, Alembic head `02c2d031952e`) and live-tested locally via canonical `backend/run.py` under `VERCEL=1` + `NullPool`
 - [x] Live desktop (`1440×900`) and mobile (`390×844`) Chromium browser QA verified cleanly across `/`, empty/invalid/over-250 inputs, `AAY-4691` compact inline badge + tooltip, mixed batch CSV export, and `/guide` horizontal overflow isolation
 - [x] Unedited AI conversation export added cleanly in `ai-chats/` and engineering history in `AI_CHATS.md`

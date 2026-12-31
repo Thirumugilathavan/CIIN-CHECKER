@@ -82,11 +82,11 @@ Open `http://localhost:5173`.
 ## 5. Tests & Production Build
 
 ```powershell
-# Backend tests (61 tests covering live/concurrent CIN lookup, disabled bulk import, PostgreSQL LLP integration, and rollback isolation)
+# Backend tests (74 tests covering shared validation parity, live/concurrent CIN lookup, disabled bulk import, PostgreSQL LLP integration, and rollback isolation)
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend tests (28 tests across 4 files), ESLint, and production bundle
+# Frontend tests (34 tests across 5 files), ESLint, and production bundle
 cd frontend
 npm test
 npm run lint

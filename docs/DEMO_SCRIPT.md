@@ -52,4 +52,14 @@ Use this recording guide to capture the final evaluation walkthrough video clean
 
 ### Segment 6 — Mobile Responsiveness & Data Scope Disclosure (`2:15 – 2:45`)
 - **Action:** Switch DevTools to `390 × 844` mobile view, scroll through mobile stacked cards for `AAY-4691` & `L17110MH1973PLC019786` showing zero horizontal overflow, briefly visit **Format Guide**, and pause on the coverage footer/alert.
-- **Narration:** *"On mobile screens, the table transforms into clean stacked cards. Just as importantly, we disclose real boundaries clearly: company data reflects data.gov.in's historical RoC snapshot, and LLP verification currently searches 25,259 indexed Tamil Nadu MCA LLP records—so users are always advised to confirm statutory status directly on MCA V3."*
+- **Narration:** *"On mobile screens, the table transforms into clean stacked cards. Just as importantly, we disclose real boundaries clearly: company data reflects data.gov.in's historical RoC snapshot, and LLP verification currently searches 25,259 indexed Tamil Nadu MCA LLP records—neither guarantees live statutory compliance, so users are always advised to confirm filings directly on MCA V3."*
+
+---
+
+## 3. Recording & Verification Checklist
+
+- [ ] Confirm backend & frontend are running cleanly (live Vercel URL preferred once deployed, or verified local preview during rehearsal) with **zero console errors**
+- [ ] Capture `1920 × 1080` desktop walkthrough (`0:00 – 2:15`) and `390 × 844` mobile responsive check (`2:15 – 2:45`)
+- [ ] Verify every identifier tested (`L17110MH1973PLC019786`, `AAY-4691`, `AAA-0037`, `ZZZ-9999`, `BAD-CIN`, `U74999CG2020PTC123456`) uses genuine data without fabricated records
+- [ ] Show disclaimer text & coverage limits clearly; state explicitly that structural checks do not guarantee active legal or regulatory registration
+- [ ] Upload completed video (YouTube unlisted / Loom / Google Drive link with public viewer access) and paste verified shareable link into [`SUBMISSION_CHECKLIST.md`](../SUBMISSION_CHECKLIST.md) and [`README.md`](../README.md)

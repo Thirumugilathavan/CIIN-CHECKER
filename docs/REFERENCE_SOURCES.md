@@ -2,7 +2,7 @@
 
 This document records the authoritative and secondary sources consulted while establishing CIN, LLPIN, NIC industry code, and MCA jurisdiction rules.
 
-> **Important Note on Verification:** This application validates identifier structure offline using documented rules and does not connect to live MCA APIs. All mappings below were cross-checked across government portals, statutory guidance, and professional corporate compliance references.
+> **Important Note on Verification:** Structural syntax validation runs offline using documented MCA rules (shared via `validation_rules.json`) without live MCA V3 portal credentials, while company verification queries `data.gov.in` RoC Company Master Data snapshots live and LLP verification searches indexed Tamil Nadu MCA LLP records. Passing structural validation never proves active legal registration on MCA V3. All mappings below were cross-checked across government portals, statutory guidance, and professional corporate compliance references.
 
 ---
 

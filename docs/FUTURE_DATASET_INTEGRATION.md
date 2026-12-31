@@ -34,4 +34,4 @@
 
 - **API Timeout / HTTP 502–504:** Keep `DATA_GOV_BATCH_SIZE <= 100`–`200` and `DATA_GOV_REQUEST_TIMEOUT >= 60`; transient failures trigger exponential backoff retries and save `current_offset` cleanly for `Resume`.
 - **HTTP 409 `IMPORT_ALREADY_RUNNING`:** Only one background sync runs at a time; monitor `/api/v1/import/company-master/status` or pause/cancel the active job before starting another.
-- **HTTP 401/403 on Import Endpoints:** Provide `ADMIN_IMPORT_TOKEN` in the Datasets UI `X-Admin-Token` field (production blocks unauthenticated import requests).
+- **HTTP 401/403 on Import Endpoints:** Provide `ADMIN_IMPORT_TOKEN` in the `X-Admin-Token` (or `Authorization: Bearer`) request header when invoking protected `/api/v1/import/*` backend API routes (production blocks unauthenticated import requests, and the internal Datasets UI was removed from the public frontend).

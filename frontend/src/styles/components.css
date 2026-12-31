@@ -304,12 +304,12 @@
 .info-tooltip-bubble {
   display: none;
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 230px;
+  top: 50%;
+  left: calc(100% + 8px);
+  transform: translateY(-50%);
+  width: 215px;
   white-space: normal;
-  padding: 0.5rem 0.65rem;
+  padding: 0.48rem 0.65rem;
   border-radius: 8px;
   background: var(--brand-navy);
   color: #ffffff;
@@ -518,6 +518,9 @@
   padding: 0.78rem 0.9rem;
   border-bottom: 1px solid var(--border-default);
   vertical-align: middle;
+}
+
+.results-table td {
   overflow-wrap: anywhere;
 }
 
@@ -528,6 +531,9 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
 }
 
 .results-table tbody tr:last-child td {

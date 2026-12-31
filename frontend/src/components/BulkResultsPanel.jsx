@@ -232,11 +232,16 @@ export default function BulkResultsPanel({ results, summary }) {
                                         type="button"
                                         className="info-tooltip-trigger"
                                         aria-label="Why is the entity name unavailable?"
-                                        title="Record exists in the MCA LLP dataset, but its name field is null or empty in the source data."
+                                        aria-describedby={`tip-${rowKey}`}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Escape') {
+                                            e.currentTarget.blur();
+                                          }
+                                        }}
                                       >
                                         <Info size={11} aria-hidden="true" />
                                       </button>
-                                      <span role="tooltip" className="info-tooltip-bubble">
+                                      <span id={`tip-${rowKey}`} role="tooltip" className="info-tooltip-bubble">
                                         Record matched in the MCA dataset, but the source name field is null/blank.
                                       </span>
                                     </span>
