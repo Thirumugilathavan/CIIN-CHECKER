@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
-  CloudDownload,
+  Cloud,
   Database,
   Download,
   Eye,
@@ -8,6 +8,7 @@ import {
   KeyRound,
   RefreshCw,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import CompanyApiImportPanel from '../components/CompanyApiImportPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -18,30 +19,19 @@ import {
   getDataSources,
   getImportHistory,
   getStatistics,
-  importCompanyMaster,
   pauseCompanyMasterImport,
   previewDatasetFile,
-  resumeCompanyMasterImport,
-  retryCompanyMasterFailedBatches,
-  startCompanyMasterImport,
   testCompanyMasterApi,
-  uploadCompanyDataset,
   uploadLlpDataset,
 } from '../services/api';
 import { formatIsoDate } from '../utils/formatters';
 
 export default function Datasets({ health, onRefreshSystem }) {
   const [adminToken, setAdminToken] = useState('');
-  const [limit, setLimit] = useState(10);
-  const [pageSize, setPageSize] = useState(10);
-  const [offset, setOffset] = useState(0);
-
-  const [companyFile, setCompanyFile] = useState(null);
   const [llpFile, setLlpFile] = useState(null);
 
   // Preview & Column Mapping state
   const [previewData, setPreviewData] = useState(null);
-  const [previewKind, setPreviewKind] = useState('llp');
   const [columnMapping, setColumnMapping] = useState({});
   const [previewLoading, setPreviewLoading] = useState(false);
 
@@ -55,15 +45,11 @@ export default function Datasets({ health, onRefreshSystem }) {
   const [error, setError] = useState(null);
   const [expandedImportId, setExpandedImportId] = useState(null);
 
-  // Resumable Company API Sync Console state
-  const [syncBatchSize, setSyncBatchSize] = useState(100);
-  const [syncTargetLimit, setSyncTargetLimit] = useState('100');
-  const [syncOffset, setSyncOffset] = useState(0);
+  // Live CIN Policy & Historical Company Job Telemetry state
   const [jobStatusData, setJobStatusData] = useState(null);
   const [apiTestResult, setApiTestResult] = useState(null);
   const [testingApi, setTestingApi] = useState(false);
   const [controlLoading, setControlLoading] = useState('');
-  const wasActiveRef = useRef(false);
 
   const loadMetadata = useCallback(async () => {
     setLoadingHistory(true);
@@ -91,35 +77,6 @@ export default function Datasets({ health, onRefreshSystem }) {
     loadMetadata();
   }, [loadMetadata]);
 
-  const activeJobStatus = jobStatusData?.job?.status;
-  useEffect(() => {
-    const isActive =
-      activeJobStatus === 'QUEUED' ||
-      activeJobStatus === 'RUNNING' ||
-      activeJobStatus === 'PAUSING';
-
-    if (wasActiveRef.current && !isActive) {
-      loadMetadata();
-      onRefreshSystem?.();
-    }
-    wasActiveRef.current = isActive;
-
-    if (!isActive) {
-      return undefined;
-    }
-
-    const timer = setInterval(async () => {
-      try {
-        const res = await getCompanyImportStatus();
-        setJobStatusData(res);
-      } catch {
-        // Ignore transient poll errors; next interval retries cleanly
-      }
-    }, 2000);
-
-    return () => clearInterval(timer);
-  }, [activeJobStatus, loadMetadata, onRefreshSystem]);
-
   const handleRefreshJobStatus = async () => {
     try {
       const res = await getCompanyImportStatus();
@@ -143,26 +100,6 @@ export default function Datasets({ health, onRefreshSystem }) {
     }
   };
 
-  const handleStartBackgroundImport = async () => {
-    setControlLoading('start');
-    setError(null);
-    try {
-      await startCompanyMasterImport(
-        {
-          batch_size: Number(syncBatchSize) || 100,
-          limit: syncTargetLimit === '' ? null : Number(syncTargetLimit),
-          offset: Number(syncOffset) || 0,
-        },
-        adminToken
-      );
-      await loadMetadata();
-    } catch (err) {
-      setError(err.message || 'Failed to start company master import.');
-    } finally {
-      setControlLoading('');
-    }
-  };
-
   const handlePauseImport = async (importId) => {
     setControlLoading('pause');
     setError(null);
@@ -170,34 +107,14 @@ export default function Datasets({ health, onRefreshSystem }) {
       await pauseCompanyMasterImport(importId, adminToken);
       await handleRefreshJobStatus();
     } catch (err) {
-      setError(err.message || 'Failed to pause company master import.');
-    } finally {
-      setControlLoading('');
-    }
-  };
-
-  const handleResumeImport = async (importId) => {
-    setControlLoading('resume');
-    setError(null);
-    try {
-      await resumeCompanyMasterImport(
-        {
-          import_id: importId,
-          batch_size: Number(syncBatchSize) || null,
-          limit: syncTargetLimit === '' ? null : Number(syncTargetLimit),
-        },
-        adminToken
-      );
-      await loadMetadata();
-    } catch (err) {
-      setError(err.message || 'Failed to resume company master import.');
+      setError(err.message || 'Failed to pause job.');
     } finally {
       setControlLoading('');
     }
   };
 
   const handleCancelImport = async (importId) => {
-    if (!window.confirm('Cancel this company master import? Committed batches will be preserved.')) {
+    if (!window.confirm('Stop and cancel this bulk import job?')) {
       return;
     }
     setControlLoading('cancel');
@@ -206,40 +123,22 @@ export default function Datasets({ health, onRefreshSystem }) {
       await cancelCompanyMasterImport(importId, adminToken);
       await loadMetadata();
     } catch (err) {
-      setError(err.message || 'Failed to cancel company master import.');
+      setError(err.message || 'Failed to cancel job.');
     } finally {
       setControlLoading('');
     }
   };
 
-  const handleRetryFailedBatches = async (importId) => {
-    setControlLoading('retry');
-    setError(null);
-    try {
-      await retryCompanyMasterFailedBatches(importId, adminToken);
-      await loadMetadata();
-    } catch (err) {
-      setError(err.message || 'Failed to retry failed batches.');
-    } finally {
-      setControlLoading('');
-    }
-  };
-
-  const handleFileSelectAndPreview = async (file, kind) => {
-    if (kind === 'company') {
-      setCompanyFile(file);
-    } else {
-      setLlpFile(file);
-    }
+  const handleLlpFileSelectAndPreview = async (file) => {
+    setLlpFile(file);
     if (!file) {
       return;
     }
 
     setPreviewLoading(true);
-    setPreviewKind(kind);
     setError(null);
     try {
-      const res = await previewDatasetFile(file, kind, adminToken);
+      const res = await previewDatasetFile(file, 'llp', adminToken);
       setPreviewData(res);
       setColumnMapping(res.auto_mapping || {});
     } catch (err) {
@@ -262,57 +161,6 @@ export default function Datasets({ health, onRefreshSystem }) {
     });
   };
 
-  const handleApiImport = async (e) => {
-    e.preventDefault();
-    setActionLoading('api');
-    setUploadProgress(0);
-    setError(null);
-    setActionResult(null);
-    try {
-      const res = await importCompanyMaster(
-        { limit: Number(limit), page_size: Number(pageSize), offset: Number(offset) },
-        adminToken
-      );
-      setActionResult(res.import_record);
-      await loadMetadata();
-      await onRefreshSystem?.();
-    } catch (err) {
-      setError(err.message || 'Company master API import failed.');
-    } finally {
-      setActionLoading('');
-    }
-  };
-
-  const handleCompanyUpload = async (e) => {
-    e.preventDefault();
-    if (!companyFile) {
-      setError('Choose a .csv or .xlsx file for Company dataset upload.');
-      return;
-    }
-    setActionLoading('company-upload');
-    setUploadProgress(0);
-    setError(null);
-    setActionResult(null);
-    try {
-      const activeMapping = previewKind === 'company' ? columnMapping : null;
-      const res = await uploadCompanyDataset(
-        companyFile,
-        adminToken,
-        activeMapping,
-        (pct) => setUploadProgress(pct)
-      );
-      setActionResult(res.import_record);
-      setCompanyFile(null);
-      setPreviewData(null);
-      await loadMetadata();
-      await onRefreshSystem?.();
-    } catch (err) {
-      setError(err.message || 'Company file upload failed.');
-    } finally {
-      setActionLoading('');
-    }
-  };
-
   const handleLlpUpload = async (e) => {
     e.preventDefault();
     if (!llpFile) {
@@ -324,11 +172,10 @@ export default function Datasets({ health, onRefreshSystem }) {
     setError(null);
     setActionResult(null);
     try {
-      const activeMapping = previewKind === 'llp' ? columnMapping : null;
       const res = await uploadLlpDataset(
         llpFile,
         adminToken,
-        activeMapping,
+        columnMapping,
         (pct) => setUploadProgress(pct)
       );
       setActionResult(res.import_record);
@@ -347,40 +194,40 @@ export default function Datasets({ health, onRefreshSystem }) {
     <div>
       <div style={{ marginBottom: '1.25rem' }}>
         <h1 style={{ margin: '0 0 0.35rem', fontSize: '1.65rem', fontWeight: 700 }}>
-          Dataset Management &amp; Imports
+          Dataset Management &amp; Live API Status
         </h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Preview CSV/XLSX files, review column mappings, import official Company &amp; LLP records
-          into PostgreSQL, and download rejected-record reports.
+          CIN lookups run live via the official data.gov.in API (bulk download disabled); LLPIN
+          records are managed in local PostgreSQL via verified CSV/XLSX imports.
         </p>
       </div>
 
-      {/* Actual PostgreSQL Counts */}
+      {/* Actual PostgreSQL & Architecture Cards */}
       <section className="stats-grid" style={{ marginBottom: '1.25rem' }} aria-label="PostgreSQL record totals">
         <div className="stat-card">
-          <div className="stat-label"><span>PostgreSQL Companies</span></div>
+          <div className="stat-label"><span>CIN Lookup Source</span></div>
+          <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '0.2rem' }}>
+            Live API (data.gov.in)
+          </div>
+          <div className="stat-meta">On-demand lookup · Bulk sync disabled</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label"><span>Preserved Company Snapshot</span></div>
           <div className="stat-value">
             {dbStats ? dbStats.total_companies.toLocaleString('en-IN') : '—'}
           </div>
-          <div className="stat-meta">Imported CIN records</div>
+          <div className="stat-meta">Local fallback only · Not auto-cached</div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card stat-card--valid">
           <div className="stat-label"><span>PostgreSQL LLPs</span></div>
           <div className="stat-value">
             {dbStats ? dbStats.total_llps.toLocaleString('en-IN') : '—'}
           </div>
-          <div className="stat-meta">Imported LLPIN records</div>
-        </div>
-        <div className="stat-card stat-card--valid">
-          <div className="stat-label"><span>Completed Imports</span></div>
-          <div className="stat-value">
-            {dbStats ? (dbStats.import_summary?.total_imports ?? imports.length) : '—'}
-          </div>
-          <div className="stat-meta">Tracked in `dataset_imports`</div>
+          <div className="stat-meta">Active local MCA LLP dataset</div>
         </div>
         <div className="stat-card stat-card--found">
-          <div className="stat-label"><span>Upload Limit</span></div>
-          <div className="stat-value" style={{ fontSize: '1.3rem', paddingTop: '0.2rem' }}>
+          <div className="stat-label"><span>LLP Upload Limit</span></div>
+          <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '0.2rem' }}>
             25 MB / 100k rows
           </div>
           <div className="stat-meta">Multipart FormData streaming</div>
@@ -403,13 +250,13 @@ export default function Datasets({ health, onRefreshSystem }) {
           </span>
         </div>
         <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-          Import endpoints keep database credentials and the data.gov.in API key strictly server-side.
-          If <code>ADMIN_IMPORT_TOKEN</code> is configured on the backend, enter it below before
-          previewing or importing files.
+          Credentials and the data.gov.in API key remain strictly server-side. If{' '}
+          <code>ADMIN_IMPORT_TOKEN</code> is configured on the backend, enter it below before
+          testing API connectivity or uploading LLP datasets.
         </p>
         <div style={{ maxWidth: '420px' }}>
           <label htmlFor="admin-import-token" className="form-label">
-            Optional Admin Import Token (<code>X-Admin-Token</code>)
+            Optional Admin Token (<code>X-Admin-Token</code>)
           </label>
           <input
             id="admin-import-token"
@@ -425,51 +272,37 @@ export default function Datasets({ health, onRefreshSystem }) {
 
       <ErrorMessage message={error} onDismiss={() => setError(null)} />
 
-      {/* Durable Resumable Company Master Sync Console */}
+      {/* Live CIN Policy & Historical Company Job Reference */}
       <CompanyApiImportPanel
         jobStatusData={jobStatusData}
         apiTestResult={apiTestResult}
-        batchSize={syncBatchSize}
-        setBatchSize={setSyncBatchSize}
-        targetLimit={syncTargetLimit}
-        setTargetLimit={setSyncTargetLimit}
-        offset={syncOffset}
-        setOffset={setSyncOffset}
         testingApi={testingApi}
         controlLoading={controlLoading}
         onTestApi={handleTestApiConnection}
-        onStart={handleStartBackgroundImport}
         onPause={handlePauseImport}
-        onResume={handleResumeImport}
         onCancel={handleCancelImport}
-        onRetryFailed={handleRetryFailedBatches}
         onRefreshStatus={handleRefreshJobStatus}
         onDownloadRejected={(id) => downloadImportRejectedCsv(id)}
       />
 
-      {/* Progress Banner */}
-      {actionLoading && (
+      {/* LLP Upload Progress & Result Summary */}
+      {actionLoading === 'llp-upload' && (
         <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
           <div style={{ marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.9rem' }}>
-            {actionLoading === 'api'
-              ? 'Importing from data.gov.in API...'
-              : uploadProgress < 100
-                ? `Uploading dataset file (${uploadProgress}%)...`
-                : 'File uploaded — validating and upserting batches into PostgreSQL...'}
+            {uploadProgress < 100
+              ? `Uploading LLP dataset file (${uploadProgress}%)...`
+              : 'File uploaded — validating and upserting LLP batches into PostgreSQL...'}
           </div>
-          {actionLoading !== 'api' && (
-            <div className="dist-bar-track" style={{ height: '10px' }}>
-              <div className="dist-bar-fill" style={{ width: `${uploadProgress}%` }} />
-            </div>
-          )}
+          <div className="dist-bar-track" style={{ height: '10px' }}>
+            <div className="dist-bar-fill" style={{ width: `${uploadProgress}%` }} />
+          </div>
         </section>
       )}
 
-      {/* Import Result Summary */}
       {actionResult && (
         <div className="alert-box alert-box--info" style={{ marginBottom: '1.25rem' }}>
           <div style={{ flex: 1 }}>
-            <strong>Import Completed ({actionResult.status}):</strong> Total{' '}
+            <strong>LLP Import Completed ({actionResult.status}):</strong> Total{' '}
             {actionResult.total_records.toLocaleString('en-IN')}, inserted{' '}
             {actionResult.inserted_records.toLocaleString('en-IN')}, updated{' '}
             {actionResult.updated_records.toLocaleString('en-IN')}, skipped duplicates/unchanged{' '}
@@ -489,65 +322,28 @@ export default function Datasets({ health, onRefreshSystem }) {
         </div>
       )}
 
-      {/* Three Import Workflows */}
-      <div className="three-col-grid">
-        {/* 1. data.gov.in Company Master API */}
+      {/* Two Clear Workflows: Live CIN Info vs LLP Master Data Upload */}
+      <div className="two-col-grid" style={{ marginBottom: '1.25rem' }}>
         <section className="panel-card">
           <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
-            <CloudDownload
+            <Cloud
               size={16}
               style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
               aria-hidden="true"
             />
-            data.gov.in Company API
+            CIN Lookups (No Bulk Download)
           </h2>
-          <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-            Controlled fetch from official RoC Company Master Data (capped at 100 records/request).
+          <p style={{ margin: '0 0 0.85rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+            Bulk CIN ingestion from <code>data.gov.in</code> is permanently disabled to avoid
+            storing millions of rows locally. Individual CIN searches validate locally and query{' '}
+            <code>data.gov.in</code> live via <code>filters[CIN]</code> without saving responses to
+            PostgreSQL.
           </p>
-
-          <form onSubmit={handleApiImport} style={{ display: 'grid', gap: '0.65rem' }}>
-            <div className="form-field">
-              <label htmlFor="api-limit" className="form-label">Record Limit (1–100)</label>
-              <input
-                id="api-limit"
-                type="number"
-                min={1}
-                max={100}
-                className="form-control"
-                value={limit}
-                onChange={(e) => setLimit(e.target.value)}
-              />
-            </div>
-            <div className="form-field">
-              <label htmlFor="api-page-size" className="form-label">Batch Page Size (1–100)</label>
-              <input
-                id="api-page-size"
-                type="number"
-                min={1}
-                max={100}
-                className="form-control"
-                value={pageSize}
-                onChange={(e) => setPageSize(e.target.value)}
-              />
-            </div>
-            <div className="form-field">
-              <label htmlFor="api-offset" className="form-label">Starting Offset</label>
-              <input
-                id="api-offset"
-                type="number"
-                min={0}
-                className="form-control"
-                value={offset}
-                onChange={(e) => setOffset(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" disabled={Boolean(actionLoading)}>
-              {actionLoading === 'api' ? 'Importing...' : 'Run Controlled API Import'}
-            </button>
-          </form>
+          <Link to="/directory" className="btn btn-primary btn-sm">
+            Open Live CIN Search
+          </Link>
         </section>
 
-        {/* 2. Company CSV/XLSX Upload */}
         <section className="panel-card">
           <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
             <FileUp
@@ -555,47 +351,12 @@ export default function Datasets({ health, onRefreshSystem }) {
               style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
               aria-hidden="true"
             />
-            Company CSV / XLSX Upload
-          </h2>
-          <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-            Select a <code>.csv</code> or <code>.xlsx</code> company file (up to 25 MB) to preview
-            columns and adjust mappings before importing.
-          </p>
-
-          <form onSubmit={handleCompanyUpload} style={{ display: 'grid', gap: '0.75rem' }}>
-            <div className="form-field">
-              <label htmlFor="company-file-input" className="form-label">Select .csv or .xlsx File</label>
-              <input
-                id="company-file-input"
-                type="file"
-                accept=".csv,.xlsx"
-                className="form-control"
-                onChange={(e) => handleFileSelectAndPreview(e.target.files?.[0] || null, 'company')}
-              />
-            </div>
-            <button
-              type="submit"
-              className="btn btn-navy"
-              disabled={Boolean(actionLoading) || previewLoading || !companyFile}
-            >
-              {actionLoading === 'company-upload' ? 'Uploading...' : 'Upload Company Dataset'}
-            </button>
-          </form>
-        </section>
-
-        {/* 3. LLP CSV/XLSX Upload */}
-        <section className="panel-card">
-          <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
-            <FileUp
-              size={16}
-              style={{ verticalAlign: 'text-bottom', marginRight: '0.4rem' }}
-              aria-hidden="true"
-            />
-            LLP Master Data Upload
+            LLP Master Data Upload (PostgreSQL)
           </h2>
           <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
             Supports official MCA CDM LLP exports (<code>mcacdm.nic.in/company-master-details</code>
-            ) up to 25 MB / 100,000 rows with auto &amp; manual column mapping.
+            ) up to 25 MB / 100,000 rows with auto &amp; manual column mapping and non-destructive
+            upserts.
           </p>
 
           <form onSubmit={handleLlpUpload} style={{ display: 'grid', gap: '0.75rem' }}>
@@ -606,7 +367,7 @@ export default function Datasets({ health, onRefreshSystem }) {
                 type="file"
                 accept=".csv,.xlsx"
                 className="form-control"
-                onChange={(e) => handleFileSelectAndPreview(e.target.files?.[0] || null, 'llp')}
+                onChange={(e) => handleLlpFileSelectAndPreview(e.target.files?.[0] || null)}
               />
             </div>
             <button
@@ -621,7 +382,7 @@ export default function Datasets({ health, onRefreshSystem }) {
       </div>
 
       {/* File Preview & Column Mapping Panel */}
-      {previewLoading && <LoadingSpinner label="Parsing file preview and detecting columns..." />}
+      {previewLoading && <LoadingSpinner label="Parsing LLP file preview and detecting columns..." />}
 
       {previewData && (
         <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
@@ -641,9 +402,7 @@ export default function Datasets({ health, onRefreshSystem }) {
                 {previewData.headers.length} columns
               </p>
             </div>
-            <span className="badge badge--type">
-              Target: {previewKind === 'llp' ? 'LLP Master Table' : 'Company Master Table'}
-            </span>
+            <span className="badge badge--type">Target: LLP Master Table</span>
           </div>
 
           <h3 style={{ margin: '0 0 0.55rem', fontSize: '0.9rem' }}>
@@ -756,7 +515,7 @@ export default function Datasets({ health, onRefreshSystem }) {
         )}
       </section>
 
-      {/* Import History */}
+      {/* Historical & Active Import History */}
       <section className="panel-card">
         <div className="panel-header">
           <h2 className="panel-title">Dataset Import History &amp; Error Reports</h2>

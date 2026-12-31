@@ -51,6 +51,7 @@ def isolated_job_app(tmp_path):
             "DATA_GOV_MAX_BATCH_SIZE": 500,
             "DATA_GOV_PAGE_DELAY_SECONDS": 0.0,
             "DATA_GOV_MAX_RETRIES": 2,
+            "COMPANY_BULK_IMPORT_ENABLED": True,
             "ADMIN_IMPORT_TOKEN": "unit-test-token",
         },
     )
@@ -386,3 +387,18 @@ def test_retry_failed_batches_endpoint(isolated_job_app, monkeypatch):
     assert final["job"]["status"] == "COMPLETED"
     assert final["job"]["failed_batches_count"] == 0
     assert final["job"]["inserted_records"] == 11
+
+
+def test_bulk_cin_imports_disabled_by_default(client, app):
+    assert app.config["COMPANY_BULK_IMPORT_ENABLED"] is False
+
+    for path in (
+        "/api/v1/import/company-master",
+        "/api/v1/import/company-master/start",
+        "/api/v1/import/company-master/resume",
+        "/api/v1/import/company-master/retry-failed",
+    ):
+        res = client.post(path, json={"limit": 10})
+        assert res.status_code == 403
+        assert res.get_json()["error"] == "BULK_CIN_IMPORT_DISABLED"
+

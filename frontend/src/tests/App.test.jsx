@@ -316,7 +316,7 @@ describe('CIN & LLPIN Checker App integration', () => {
     render(<App />);
 
     expect(await screen.findByText(/API & DB Connected/i)).toBeInTheDocument();
-    expect(await screen.findByText('Imported Companies')).toBeInTheDocument();
+    expect(await screen.findByText('Preserved Company Snapshot')).toBeInTheDocument();
     expect(screen.getByText('Imported LLPs')).toBeInTheDocument();
     expect(screen.getByText('Gujarat')).toBeInTheDocument();
     expect(screen.getByText('ROC Chennai')).toBeInTheDocument();
@@ -375,35 +375,108 @@ describe('CIN & LLPIN Checker App integration', () => {
     expect(await screen.findByText(/File Preview & Column Mapping/i)).toBeInTheDocument();
   }, 15000);
 
-  it('supports Company API connection test, progress display, resume, and confirmed cancel', async () => {
+  it('displays disabled CIN bulk import notice, live API test, and historical telemetry on Datasets page', async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     window.history.pushState({}, '', '/datasets');
     render(<App />);
 
-    expect(
-      await screen.findByText(/Official data\.gov\.in Company Master Sync/i),
-    ).toBeInTheDocument();
-    expect(await screen.findByText('50.00%')).toBeInTheDocument();
-    expect(await screen.findByText(/Recent Batch Telemetry/i)).toBeInTheDocument();
+    expect(await screen.findByText(/CIN Bulk Import Disabled/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Start Import$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Resume/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Historical Batch Telemetry/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Test API Connection/i }));
-    expect(await screen.findByText(/37,38,721 total records reported/i)).toBeInTheDocument();
+    expect(await screen.findByText(/37,38,721 total records searchable on data\.gov\.in/i)).toBeInTheDocument();
+  }, 15000);
 
-    await user.click(screen.getByRole('button', { name: /Resume \(Offset 100\)/i }));
-    await waitFor(() => {
-      expect(api.resumeCompanyMasterImport).toHaveBeenCalledWith(
-        expect.objectContaining({ import_id: 25 }),
-        '',
-      );
+  it('shows Live API Match, Local Fallback warning, and API Unavailable state on CIN Directory lookup', async () => {
+    const user = userEvent.setup();
+    api.getCompany.mockResolvedValueOnce({
+      success: true,
+      original_input: 'L17110MH1973PLC019786',
+      normalized_identifier: 'L17110MH1973PLC019786',
+      identifier_type: 'CIN',
+      format_valid: true,
+      validation_status: 'VALID_FORMAT',
+      database_status: 'FOUND',
+      lookup_source: 'DATA_GOV_LIVE_API',
+      is_live_api: true,
+      is_fallback: false,
+      message: 'Live record retrieved from official data.gov.in RoC Company Master Data API.',
+      errors: [],
+      warnings: [],
+      notes: [],
+      decoded: { listing_indicator: 'L', state_code: 'MH', incorporation_year: 1973 },
+      record: { cin: 'L17110MH1973PLC019786', company_name: 'RELIANCE INDUSTRIES LIMITED', company_status: 'Active' },
     });
 
-    await user.click(screen.getByRole('button', { name: /^Cancel$/i }));
-    expect(confirmSpy).toHaveBeenCalled();
-    await waitFor(() => {
-      expect(api.cancelCompanyMasterImport).toHaveBeenCalledWith(25, '');
+    window.history.pushState({}, '', '/directory');
+    render(<App />);
+
+    const input = await screen.findByLabelText(/Enter 21-character CIN/i);
+    await user.type(input, 'L17110MH1973PLC019786');
+    await user.click(screen.getByRole('button', { name: /Validate & Search Live API/i }));
+
+    expect(await screen.findByText(/RELIANCE INDUSTRIES LIMITED/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Live API Match/i)).toBeInTheDocument();
+
+    // Offline API unavailable without local fallback -> surfaces error instead of fake success
+    api.getCompany.mockRejectedValueOnce({
+      status: 503,
+      message: 'Live CIN lookup failed because the data.gov.in API is unavailable.',
+      payload: {
+        success: false,
+        original_input: 'L22210MH1995PLC084781',
+        normalized_identifier: 'L22210MH1995PLC084781',
+        identifier_type: 'CIN',
+        format_valid: true,
+        validation_status: 'VALID_FORMAT',
+        database_status: 'API_ERROR',
+        lookup_source: 'API_ERROR',
+        is_live_api: false,
+        is_fallback: false,
+        api_error: 'Timeout contacting data.gov.in',
+        message: 'Live CIN lookup failed because the data.gov.in API is unavailable.',
+        errors: [],
+        warnings: [],
+        notes: [],
+        decoded: { listing_indicator: 'L', state_code: 'MH', incorporation_year: 1995 },
+        record: null,
+      },
     });
-    confirmSpy.mockRestore();
+    await user.clear(input);
+    await user.type(input, 'L22210MH1995PLC084781');
+    await user.click(screen.getByRole('button', { name: /Validate & Search Live API/i }));
+
+    expect(await screen.findByText(/^API Unavailable$/i)).toBeInTheDocument();
+    expect(await screen.findByText(/data\.gov\.in API Unavailable:/i)).toBeInTheDocument();
+
+    // Offline API unavailable WITH local fallback record -> displays Local Fallback notice
+    api.getCompany.mockResolvedValueOnce({
+      success: true,
+      original_input: 'U28120GJ2024PTC154158',
+      normalized_identifier: 'U28120GJ2024PTC154158',
+      identifier_type: 'CIN',
+      format_valid: true,
+      validation_status: 'VALID_FORMAT',
+      database_status: 'FOUND',
+      lookup_source: 'LOCAL_FALLBACK',
+      is_live_api: false,
+      is_fallback: true,
+      api_error: 'Timeout contacting data.gov.in',
+      message: 'data.gov.in API unavailable. Showing previously saved local PostgreSQL record.',
+      errors: [],
+      warnings: [],
+      notes: [],
+      decoded: { listing_indicator: 'U', state_code: 'GJ', incorporation_year: 2024 },
+      record: { cin: 'U28120GJ2024PTC154158', company_name: 'GRL GLOBAL TECH PRIVATE LIMITED', company_status: 'Active' },
+    });
+    await user.clear(input);
+    await user.type(input, 'U28120GJ2024PTC154158');
+    await user.click(screen.getByRole('button', { name: /Validate & Search Live API/i }));
+
+    expect(await screen.findByText(/^Local Fallback$/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Local Fallback Notice:/i)).toBeInTheDocument();
   }, 15000);
 
   it('renders NotFound page for unknown routes', async () => {

@@ -161,6 +161,7 @@ def test_data_gov_client_handles_retries_and_redacts_secrets(app, monkeypatch):
 
 def test_import_routes_admin_token_and_limit_validation(app, client, monkeypatch):
     app.config["ADMIN_IMPORT_TOKEN"] = "super-secret-admin-token"
+    app.config["COMPANY_BULK_IMPORT_ENABLED"] = True
 
     unauthorized = client.post("/api/v1/import/company-master", json={"limit": 10})
     assert unauthorized.status_code == 401

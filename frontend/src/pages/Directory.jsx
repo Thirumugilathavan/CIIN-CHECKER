@@ -92,6 +92,9 @@ export default function Directory() {
     } catch (err) {
       if (err.payload && typeof err.payload === 'object' && 'validation_status' in err.payload) {
         setLookupResult(err.payload);
+        if (err.status >= 500 || err.payload.database_status === 'API_ERROR') {
+          setLookupError(err.payload.message || err.message || 'Live data.gov.in API lookup failed.');
+        }
       } else {
         setLookupError(err.message || 'Lookup failed.');
       }
@@ -124,7 +127,8 @@ export default function Directory() {
           Company &amp; LLP Directory Search
         </h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Look up individual CINs/LLPINs and browse records imported into local PostgreSQL.
+          Query CINs live against the official data.gov.in Company Master API (without bulk
+          downloading) and search the imported PostgreSQL LLP directory.
         </p>
       </div>
 
@@ -162,11 +166,16 @@ export default function Directory() {
 
       {/* Single Identifier Direct Lookup */}
       <section className="panel-card" style={{ marginBottom: '1.25rem' }}>
-        <h2 className="panel-title" style={{ marginBottom: '0.65rem' }}>
+        <h2 className="panel-title" style={{ marginBottom: '0.35rem' }}>
           {activeTab === 'companies'
-            ? 'Single CIN Validation & Lookup'
-            : 'Single LLPIN Validation & Lookup'}
+            ? 'Single CIN Validation & Live data.gov.in API Lookup'
+            : 'Single LLPIN Validation & Local MCA Database Lookup'}
         </h2>
+        <p style={{ margin: '0 0 0.75rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+          {activeTab === 'companies'
+            ? 'Validates CIN format locally first, then queries official data.gov.in live without saving responses into PostgreSQL (existing local records are used only if the API is unreachable).'
+            : 'Validates LLPIN format and looks up matching MCA LLP records from local PostgreSQL.'}
+        </p>
         <form
           onSubmit={handleSingleLookup}
           style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}
@@ -182,18 +191,32 @@ export default function Directory() {
             value={lookupInput}
             onChange={(e) => setLookupInput(e.target.value)}
             placeholder={
-              activeTab === 'companies' ? 'e.g. U27900GJ2025PTC166696' : 'e.g. AAA-0016'
+              activeTab === 'companies' ? 'e.g. L17110MH1973PLC019786' : 'e.g. AAA-0016'
             }
           />
           <button type="submit" className="btn btn-primary" disabled={lookupLoading}>
             <Search size={15} aria-hidden="true" />
-            {lookupLoading ? 'Checking...' : 'Check & Lookup'}
+            {lookupLoading
+              ? activeTab === 'companies'
+                ? 'Searching data.gov.in API...'
+                : 'Searching...'
+              : activeTab === 'companies'
+                ? 'Validate & Search Live API'
+                : 'Check & Lookup'}
           </button>
         </form>
 
         <div style={{ marginTop: '0.85rem' }}>
           <ErrorMessage message={lookupError} onDismiss={() => setLookupError(null)} />
-          {lookupLoading && <LoadingSpinner label="Validating and querying PostgreSQL..." />}
+          {lookupLoading && (
+            <LoadingSpinner
+              label={
+                activeTab === 'companies'
+                  ? 'Searching the official data.gov.in API (live lookup, not stored)...'
+                  : 'Validating and querying local PostgreSQL LLP dataset...'
+              }
+            />
+          )}
           {lookupResult && (
             <div style={{ border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)' }}>
               <div
@@ -210,7 +233,11 @@ export default function Directory() {
                   {lookupResult.normalized_identifier || lookupResult.original_input}
                 </span>
                 <ValidationBadge status={lookupResult.validation_status} />
-                <DatabaseBadge status={lookupResult.database_status} />
+                <DatabaseBadge
+                  status={lookupResult.database_status}
+                  lookupSource={lookupResult.lookup_source}
+                  isFallback={lookupResult.is_fallback}
+                />
               </div>
               <ResultCard item={{ ...lookupResult, rowNumber: 1, isDuplicate: false }} />
             </div>
@@ -224,12 +251,13 @@ export default function Directory() {
           <div>
             <h2 className="panel-title">
               {activeTab === 'companies'
-                ? 'Imported Companies Directory'
+                ? 'Preserved Local Company Snapshot (Read-Only Fallback)'
                 : 'Imported LLPs Directory'}
             </h2>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              {listData.pagination.total.toLocaleString('en-IN')} matching records in local
-              PostgreSQL.
+              {activeTab === 'companies'
+                ? `${listData.pagination.total.toLocaleString('en-IN')} preserved snapshot records in local PostgreSQL (CIN bulk sync disabled).`
+                : `${listData.pagination.total.toLocaleString('en-IN')} matching LLP records in local PostgreSQL.`}
             </p>
           </div>
           <button

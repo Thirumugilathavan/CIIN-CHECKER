@@ -104,13 +104,13 @@ export default function Home({ health, stats, onRefreshStatus }) {
         <div className="stats-grid">
           <div className="stat-card">
             <div className="stat-label">
-              <span>Imported Companies</span>
+              <span>Preserved Company Snapshot</span>
               <Building2 size={16} aria-hidden="true" />
             </div>
             <div className="stat-value">
               {stats ? totalCompanies.toLocaleString('en-IN') : '—'}
             </div>
-            <div className="stat-meta">Stored in PostgreSQL `companies`</div>
+            <div className="stat-meta">Local fallback only · CIN searches use live API</div>
           </div>
 
           <div className="stat-card">

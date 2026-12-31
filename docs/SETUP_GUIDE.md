@@ -40,10 +40,11 @@ Configure `backend\.env` (never commit `.env`):
 - `FRONTEND_URL`: `http://localhost:5173`
 - `DATA_GOV_API_KEY`: your `data.gov.in` API key
 - `DATA_GOV_API_BASE_URL`: `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a`
-- `DATA_GOV_BATCH_SIZE`: API records per paginated batch (default `100`, max `500`)
-- `DATA_GOV_REQUEST_TIMEOUT`: API HTTP timeout in seconds (default `60`)
-- `DATA_GOV_MAX_RETRIES`: automatic retry attempts with exponential backoff (default `4`)
-- `DATA_GOV_PAGE_DELAY_SECONDS`: inter-page delay in seconds (default `0.25`)
+- `COMPANY_BULK_IMPORT_ENABLED`: `false` (default — disables bulk CIN downloads and enforces live API CIN lookup)
+- `DATA_GOV_LIVE_LOOKUP_TIMEOUT`: live single-CIN API timeout in seconds (default `15`)
+- `DATA_GOV_LIVE_LOOKUP_RETRIES`: retry attempts for live CIN lookups (default `3`)
+- `DATA_GOV_MIN_INTERVAL_SECONDS`: throttle interval between upstream API requests (default `0.15`)
+- `BULK_VALIDATE_LIVE_CIN_LIMIT`: max unique CINs looked up live per `/api/v1/validate` request (default `15`)
 - `ADMIN_IMPORT_TOKEN`: optional secret token protecting `/api/v1/import/*` (required in production)
 - `MAX_UPLOAD_FILE_BYTES`: max upload size per CSV/XLSX dataset file (default `26214400` = 25 MB)
 - `MAX_CONTENT_LENGTH`: Flask multipart request cap including headers/mapping JSON (default `27262976` = 26 MB)
@@ -81,11 +82,11 @@ Open `http://localhost:5173`.
 ## 5. Tests & Production Build
 
 ```powershell
-# Backend tests (53 tests including durable job lifecycle, live PostgreSQL reads, and isolated rollback writes)
+# Backend tests (57 tests covering live CIN lookup, disabled bulk import, PostgreSQL LLP integration, and rollback isolation)
 cd backend
 .\venv\Scripts\pytest -v
 
-# Frontend tests (9 tests), ESLint, and production bundle
+# Frontend tests (10 tests), ESLint, and production bundle
 cd frontend
 npm test
 npm run lint

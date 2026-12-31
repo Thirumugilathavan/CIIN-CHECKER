@@ -63,6 +63,11 @@ class BaseConfig:
     DATA_GOV_REQUEST_TIMEOUT = max(10, _parse_int_env("DATA_GOV_REQUEST_TIMEOUT", 60))
     DATA_GOV_MAX_RETRIES = max(1, _parse_int_env("DATA_GOV_MAX_RETRIES", 4))
     DATA_GOV_PAGE_DELAY_SECONDS = float(os.getenv("DATA_GOV_PAGE_DELAY_SECONDS") or "0.25")
+    COMPANY_BULK_IMPORT_ENABLED = os.getenv("COMPANY_BULK_IMPORT_ENABLED", "false").strip().lower() == "true"
+    DATA_GOV_LIVE_LOOKUP_TIMEOUT = max(5, _parse_int_env("DATA_GOV_LIVE_LOOKUP_TIMEOUT", 15))
+    DATA_GOV_LIVE_LOOKUP_RETRIES = max(1, _parse_int_env("DATA_GOV_LIVE_LOOKUP_RETRIES", 3))
+    DATA_GOV_MIN_INTERVAL_SECONDS = float(os.getenv("DATA_GOV_MIN_INTERVAL_SECONDS") or "0.15")
+    BULK_VALIDATE_LIVE_CIN_LIMIT = max(1, _parse_int_env("BULK_VALIDATE_LIVE_CIN_LIMIT", 15))
     ADMIN_IMPORT_TOKEN = os.getenv("ADMIN_IMPORT_TOKEN", "")
     MAX_UPLOAD_FILE_BYTES = _parse_int_env("MAX_UPLOAD_FILE_BYTES", 25 * 1024 * 1024)  # 25 MB
     MAX_CONTENT_LENGTH = _parse_int_env("MAX_CONTENT_LENGTH", 26 * 1024 * 1024)  # 26 MB multipart headroom

@@ -1,4 +1,11 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Database, HelpCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
+  Database,
+  HelpCircle,
+} from 'lucide-react';
 
 export function ValidationBadge({ status }) {
   if (status === 'VALID_FORMAT') {
@@ -25,12 +32,36 @@ export function ValidationBadge({ status }) {
   );
 }
 
-export function DatabaseBadge({ status }) {
+export function DatabaseBadge({ status, lookupSource, isFallback }) {
   if (status === 'FOUND') {
+    if (isFallback || lookupSource === 'LOCAL_FALLBACK') {
+      return (
+        <span className="badge badge--warning" title="Loaded from local PostgreSQL fallback while API was unavailable">
+          <Database size={13} aria-hidden="true" />
+          Local Fallback
+        </span>
+      );
+    }
+    if (lookupSource === 'DATA_GOV_LIVE_API') {
+      return (
+        <span className="badge badge--found" title="Retrieved live from official data.gov.in API (not stored in DB)">
+          <Cloud size={13} aria-hidden="true" />
+          Live API Match
+        </span>
+      );
+    }
     return (
       <span className="badge badge--found">
         <Database size={13} aria-hidden="true" />
         Found
+      </span>
+    );
+  }
+  if (status === 'API_ERROR') {
+    return (
+      <span className="badge badge--invalid">
+        <AlertCircle size={13} aria-hidden="true" />
+        API Unavailable
       </span>
     );
   }

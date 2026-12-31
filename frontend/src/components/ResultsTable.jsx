@@ -206,7 +206,11 @@ export default function ResultsTable({ results }) {
                           <ValidationBadge status={item.validation_status} />
                         </td>
                         <td>
-                          <DatabaseBadge status={item.database_status} />
+                          <DatabaseBadge
+                            status={item.database_status}
+                            lookupSource={item.lookup_source}
+                            isFallback={item.is_fallback}
+                          />
                         </td>
                         <td>{entityName}</td>
                         <td>{regStatus}</td>

@@ -2,13 +2,12 @@
 
 ---
 
-## 1. Company Master Data (`data.gov.in` API + CSV/XLSX)
+## 1. Company Master Data (`data.gov.in` Live API Architecture)
 
-- **Official Source:** `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` (*Registrars of Companies (RoC)-wise Company Master Data*).
-- **Important Gateway & Rate-Limit Behavior:** Requests to `api.data.gov.in` must send `User-Agent: CIN-LLPIN-Checker/1.0` (`python-requests/*` is silently dropped). Live benchmarks showed `limit=100` takes `~15.5s` and `limit=500` takes `~45.4s` (~11 records/sec sustained API throughput; `X-Ratelimit-Limit: -1`). Therefore `DATA_GOV_BATCH_SIZE` defaults to `100` (max `500`) with `60s` timeout and exponential backoff on `429`/`5xx`/timeouts.
-- **Coverage Note:** The source portal notes historical baseline data coverage up to **3 November 2023** alongside API metadata snapshots (`updated_date` captured per batch). Imported counts must never be represented as a live MCA register.
-- **Durable Resumable Background Worker:** `POST /api/v1/import/company-master/start` spawns a daemon worker guarded against concurrent duplicate jobs (`409 Conflict`). Each page commits transactionally to `companies` and `dataset_import_batches`, advancing `current_offset` checkpoint. Pause (`PAUSED`), server restarts (`INTERRUPTED` detected via `PROCESS_BOOT_AT` / stale heartbeats), or network dropouts can resume cleanly via `/resume` from the exact saved offset, and failed batch slices can be replayed via `/retry-failed`.
-- **Expected Full-Dataset Runtime:** Pulling all `~3,738,721` records sequentially via the paginated JSON API takes `~94 hours` and `~2.5–3.5 GB` of PostgreSQL disk; use CSV/XLSX bulk upload when official full-dump files are available, or run resumable API sync batches incrementally from `/datasets`.
+- **Active Policy (`CIN` = Live `data.gov.in` API, No Bulk Storage):** Bulk downloading of millions of CIN records is disabled (`COMPANY_BULK_IMPORT_ENABLED=false`). Individual CIN lookups validate locally and query `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` live via exact uppercase `filters[CIN]=<CIN>` (`1.1–2.8s` verified response time) without writing API responses to PostgreSQL.
+- **Important Gateway & Filter Behavior:** Requests send `User-Agent: CIN-LLPIN-Checker/1.0`, throttle requests (`DATA_GOV_MIN_INTERVAL_SECONDS=0.15`), and apply exponential backoff on timeouts/HTTP `429`/`5xx`. Because `filters[CIN]` on `api.data.gov.in` is case-sensitive, inputs are normalized to uppercase locally first.
+- **Coverage Note & Offline Fallback:** The source portal notes historical baseline coverage through **3 November 2023** alongside API metadata snapshots (`updated_date`); live responses are not a guaranteed real-time MCA register. Existing PostgreSQL `companies` rows (`100` preserved records) are used strictly as read-only fallback when the API is unreachable, clearly badged as potentially outdated fallback data.
+- **Historical Sync Archive:** Prior controlled import jobs (`#1`, `#48`, `#49`, `#50`) and `dataset_import_batches` remain in PostgreSQL read-only for reference, while bulk start/resume endpoints return `403 BULK_CIN_IMPORT_DISABLED`.
 
 ---
 

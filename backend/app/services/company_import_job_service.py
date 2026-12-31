@@ -47,6 +47,10 @@ class ImportStateError(Exception):
     """Raised when a job action is invalid for the current job state."""
 
 
+class BulkImportDisabledError(Exception):
+    """Raised when bulk CIN downloads are disabled in favor of live API lookups."""
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -162,6 +166,10 @@ def start_company_import_job(
     resume_from_last: bool = False,
 ) -> dict[str, Any]:
     """Create and launch a durable paginated background import from data.gov.in."""
+    if not app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        raise BulkImportDisabledError(
+            "Bulk CIN downloading is disabled. CIN lookups query the live data.gov.in API on demand."
+        )
     max_batch = int(app.config.get("DATA_GOV_MAX_BATCH_SIZE", 500))
     default_batch = int(app.config.get("DATA_GOV_BATCH_SIZE", 100))
     safe_batch = max(1, min(int(batch_size or default_batch), max_batch))
@@ -265,6 +273,10 @@ def resume_company_import_job(
     target_limit: int | None = None,
 ) -> dict[str, Any]:
     """Resume a paused, interrupted, cancelled, or partially failed company import job."""
+    if not app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        raise BulkImportDisabledError(
+            "Bulk CIN downloading is disabled. Historical imports cannot be resumed while live API mode is active."
+        )
     with _job_lock:
         reconcile_orphaned_jobs()
         active = _get_active_background_job()
@@ -340,6 +352,10 @@ def cancel_company_import_job(import_id: int | None = None) -> dict[str, Any]:
 
 def retry_failed_company_batches(app: Flask, *, import_id: int | None = None) -> dict[str, Any]:
     """Replay recorded failed batch offsets for an import job without duplicating existing rows."""
+    if not app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        raise BulkImportDisabledError(
+            "Bulk CIN downloading is disabled. Batch retries are disabled in live API lookup mode."
+        )
     with _job_lock:
         reconcile_orphaned_jobs()
         active = _get_active_background_job()
@@ -386,9 +402,13 @@ def get_company_import_status(import_id: int | None = None) -> dict[str, Any]:
         )
         recent_batches = [b.to_dict() for b in batch_rows]
 
+    from flask import current_app
+
+    bulk_enabled = bool(current_app.config.get("COMPANY_BULK_IMPORT_ENABLED", False))
     worker_alive = bool(job is not None and _is_worker_alive(job.id))
     can_resume = bool(
-        job is not None
+        bulk_enabled
+        and job is not None
         and job.job_mode == "BACKGROUND_API"
         and not worker_alive
         and job.status in RESUMABLE_JOB_STATUSES
@@ -398,6 +418,8 @@ def get_company_import_status(import_id: int | None = None) -> dict[str, Any]:
         "recent_batches": recent_batches,
         "worker_alive": worker_alive,
         "can_resume": can_resume,
+        "bulk_import_enabled": bulk_enabled,
+        "cin_lookup_mode": "LIVE_DATA_GOV_API",
         "total_companies_in_db": int(total_companies_in_db),
         "coverage_note": DATA_COVERAGE_NOTE,
     }

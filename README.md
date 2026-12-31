@@ -19,8 +19,9 @@ React Frontend (Vite + ES6+ JS) ──▶ Flask REST API (Python) ──▶ Post
   - Validates MCA domestic LLPINs (`AAA-1234` — 3 alphabetic letters + optional hyphen + 4 numeric digits) independently of CIN rules.
   - Normalizes case, whitespace, and missing/variant separators into canonical `AAA-1234`.
   - Clearly distinguishes non-encoded attributes (listing status, state, incorporation year, company type).
-- **Official `data.gov.in` RoC Company Master Data Integration:**
-  - Controlled synchronous (`POST /api/v1/import/company-master`) AND durable, resumable background paginated sync (`POST /api/v1/import/company-master/start`, `/pause`, `/resume`, `/cancel`, `/retry-failed`, `/status`, `/test`) fetching from `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` with explicit `User-Agent: CIN-LLPIN-Checker/1.0`, exponential backoff retry handling, per-batch PostgreSQL commits into `dataset_import_batches`, checkpointed `current_offset` persistence across server restarts, duplicate prevention, and non-destructive per-CIN upserts across all 16 official source fields.
+- **Official `data.gov.in` Live CIN Lookup Architecture (Bulk Sync Disabled):**
+  - Instead of bulk downloading millions of CIN rows into PostgreSQL, every CIN search validates the format locally first and queries `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` live via exact `filters[CIN]` lookup (`User-Agent: CIN-LLPIN-Checker/1.0`) without auto-saving responses to PostgreSQL.
+  - Existing preserved local company snapshot records (`100` rows) are kept read-only for emergency offline fallback if the external API is unreachable, while automatic/scheduled bulk CIN downloads are disabled (`COMPANY_BULK_IMPORT_ENABLED=false`).
 - **LLP Master Data File-Import Workflow:**
   - Investigation of `https://mcacdm.nic.in/company-master-details` confirmed that MCA CDM LLP Master Details exports are CAPTCHA-gated with no unauthenticated public REST API. The platform provides a multipart `.csv` / `.xlsx` upload & non-destructive upsert pipeline (`POST /api/v1/import/llps/upload` + `POST /api/v1/import/preview`) supporting files up to 25 MB / 100,000 rows (configurable via env), automatic & manual column mapping, duplicate detection, downloadable rejected-record reports (`GET /api/v1/imports/<id>/errors/export`), and full 9-column MCA mapping (including `district` and nullable `llp_name`).
 - **Live Database-Backed Dashboard & Directory:**
@@ -92,6 +93,8 @@ npm run build
 
 ## Dataset Coverage & Limitations
 
-- **Company Dataset Freshness:** The `data.gov.in` RoC Company Master Data resource notes baseline coverage up to 3 November 2023 alongside periodic dataset updates (`updated_date` tracked per sync). Dashboard counts reflect **only records imported into PostgreSQL**, not live MCA totals.
-- **LLP Master Data:** Official MCA CDM LLP downloads require manual CAPTCHA verification; upload downloaded `.csv` or `.xlsx` files via `/datasets`.
-- **Verification Boundary:** Structural validation confirms syntax only; absent local records return *"No matching record found in the currently available dataset."*
+- **Dataset Coverage & Limitations:**
+  - **Hybrid Data Model (`CIN` = Live API, `LLPIN` = Local PostgreSQL):** Corporate (`CIN`) lookups call the `data.gov.in` RoC API live on demand without local persistence (local company records are read-only fallback only); `LLPIN` lookups query the `25,259` imported Tamil Nadu LLP records in PostgreSQL.
+  - **Company Dataset Freshness:** The `data.gov.in` RoC Company Master Data portal notes baseline coverage through **3 November 2023** alongside updated API snapshot metadata (`updated_date` returned per response). It is **not** a guaranteed live MCA register, and a missing match does not prove a company does not exist.
+  - **LLP Master Data:** Official MCA CDM LLP downloads require manual CAPTCHA verification; upload downloaded `.csv` or `.xlsx` files via `/datasets`.
+  - **Verification Boundary:** Structural validation confirms syntax only; API/database misses clearly distinguish unavailability from non-existence.

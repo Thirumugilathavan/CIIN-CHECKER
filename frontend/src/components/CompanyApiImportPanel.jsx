@@ -1,12 +1,10 @@
 import {
   Activity,
-  AlertTriangle,
-  CloudDownload,
+  Cloud,
   Download,
   Pause,
-  Play,
   RefreshCw,
-  RotateCcw,
+  ShieldAlert,
   Square,
   Wifi,
 } from 'lucide-react';
@@ -27,28 +25,17 @@ function getStatusBadgeClass(status) {
 export default function CompanyApiImportPanel({
   jobStatusData,
   apiTestResult,
-  batchSize,
-  setBatchSize,
-  targetLimit,
-  setTargetLimit,
-  offset,
-  setOffset,
   testingApi,
   controlLoading,
   onTestApi,
-  onStart,
   onPause,
-  onResume,
   onCancel,
-  onRetryFailed,
   onRefreshStatus,
   onDownloadRejected,
 }) {
   const job = jobStatusData?.job || null;
   const recentBatches = jobStatusData?.recent_batches || [];
   const isActive = Boolean(job && ACTIVE_STATUSES.has(job.status));
-  const canResume = Boolean(jobStatusData?.can_resume);
-  const failedBatchesCount = job?.failed_batches_count || 0;
   const progressPct =
     job && typeof job.progress_percent === 'number' ? job.progress_percent : null;
 
@@ -57,21 +44,22 @@ export default function CompanyApiImportPanel({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">
-            <CloudDownload
+            <Cloud
               size={17}
               style={{ verticalAlign: 'text-bottom', marginRight: '0.45rem' }}
               aria-hidden="true"
             />
-            Official data.gov.in Company Master Sync (Resumable Background Import)
+            CIN Data Architecture — Live data.gov.in API Mode (Bulk Download Disabled)
           </h2>
           <p style={{ margin: '0.25rem 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Source: <strong>data.gov.in</strong> · Resource ID:{' '}
-            <code className="mono">{RESOURCE_ID}</code> · Historical coverage reported through{' '}
-            <strong>3 November 2023</strong> (not a live MCA register).
+            <code className="mono">{RESOURCE_ID}</code> · Historical coverage noted through{' '}
+            <strong>3 November 2023</strong> (not a guaranteed live MCA register).
           </p>
         </div>
 
         <div className="btn-group">
+          <span className="badge badge--warning">CIN Bulk Import Disabled</span>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -93,145 +81,60 @@ export default function CompanyApiImportPanel({
         </div>
       </div>
 
-      {/* API Connection Status Banner */}
+      {/* Policy Notice */}
+      <div className="alert-box alert-box--info" style={{ marginBottom: '1rem' }}>
+        <ShieldAlert size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+        <div style={{ flex: 1, fontSize: '0.85rem' }}>
+          <strong>Live CIN Lookup Policy Active:</strong> Bulk downloading of millions of CIN
+          records into PostgreSQL is disabled, and automatic/scheduled CIN downloads are off. Every
+          CIN lookup queries the official <code className="mono">data.gov.in</code> API on demand
+          without saving results into PostgreSQL. Existing preserved company rows (
+          <strong>{(jobStatusData?.total_companies_in_db ?? 0).toLocaleString('en-IN')}</strong>) and
+          historical import logs are kept intact solely for read-only reference and offline API fallback.
+        </div>
+      </div>
+
+      {/* Emergency Stop Controls (shown only if a legacy worker were somehow active) */}
+      {isActive && (
+        <div className="btn-group" style={{ marginBottom: '1rem' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onPause(job?.id)}
+            disabled={Boolean(controlLoading) || job?.status === 'PAUSING'}
+          >
+            <Pause size={14} aria-hidden="true" />
+            Pause Active Job
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onCancel(job?.id)}
+            disabled={Boolean(controlLoading)}
+          >
+            <Square size={14} aria-hidden="true" />
+            Stop &amp; Cancel Job
+          </button>
+        </div>
+      )}
+
+      {/* API Connection Test Banner */}
       {apiTestResult && (
         <div className="alert-box alert-box--info" style={{ marginBottom: '1rem' }}>
           <div style={{ flex: 1, fontSize: '0.85rem' }}>
-            <strong>API Connected ({apiTestResult.api_status || 'ok'}):</strong>{' '}
+            <strong>Live API Connected ({apiTestResult.api_status || 'ok'}):</strong>{' '}
             {apiTestResult.total_available != null
-              ? `${Number(apiTestResult.total_available).toLocaleString('en-IN')} total records reported`
+              ? `${Number(apiTestResult.total_available).toLocaleString('en-IN')} total records searchable on data.gov.in`
               : 'Connected'}{' '}
             · Updated Date: <span className="mono">{apiTestResult.updated_date || 'N/A'}</span> ·
-            Latency: <span className="mono">{apiTestResult.latency_ms ?? '—'} ms</span> ·
-            Recommended batch: <span className="mono">{apiTestResult.recommended_batch_size}</span>{' '}
-            (max <span className="mono">{apiTestResult.max_batch_size}</span>)
-            {apiTestResult.estimated_full_runtime_hours
-              ? ` · Estimated full-dataset runtime via paginated JSON API: ~${apiTestResult.estimated_full_runtime_hours} hrs`
-              : ''}
+            Latency: <span className="mono">{apiTestResult.latency_ms ?? '—'} ms</span> · Lookup
+            Mode: <span className="mono">{apiTestResult.cin_lookup_mode || 'LIVE_DATA_GOV_API'}</span>
           </div>
         </div>
       )}
 
-      {/* Job Launch Controls */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onStart();
-        }}
-        className="form-grid"
-        style={{ marginBottom: '1rem', alignItems: 'end' }}
-      >
-        <div className="form-field">
-          <label htmlFor="sync-batch-size" className="form-label">
-            Batch Page Size (1–500)
-          </label>
-          <input
-            id="sync-batch-size"
-            type="number"
-            min={1}
-            max={500}
-            className="form-control"
-            value={batchSize}
-            onChange={(e) => setBatchSize(e.target.value)}
-            disabled={isActive}
-          />
-        </div>
-        <div className="form-field">
-          <label htmlFor="sync-limit" className="form-label">
-            Record Limit (Optional — blank for full)
-          </label>
-          <input
-            id="sync-limit"
-            type="number"
-            min={1}
-            className="form-control"
-            placeholder="e.g. 200 or blank for full"
-            value={targetLimit}
-            onChange={(e) => setTargetLimit(e.target.value)}
-            disabled={isActive}
-          />
-        </div>
-        <div className="form-field">
-          <label htmlFor="sync-offset" className="form-label">
-            Starting Offset
-          </label>
-          <input
-            id="sync-offset"
-            type="number"
-            min={0}
-            className="form-control"
-            value={offset}
-            onChange={(e) => setOffset(e.target.value)}
-            disabled={isActive}
-          />
-        </div>
-        <div className="btn-group" style={{ paddingBottom: '0.1rem' }}>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={isActive || Boolean(controlLoading)}
-          >
-            <Play size={14} aria-hidden="true" />
-            {controlLoading === 'start' ? 'Starting...' : 'Start Import'}
-          </button>
-
-          {isActive && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onPause(job?.id)}
-              disabled={Boolean(controlLoading) || job?.status === 'PAUSING'}
-            >
-              <Pause size={14} aria-hidden="true" />
-              {job?.status === 'PAUSING' ? 'Pausing...' : 'Pause'}
-            </button>
-          )}
-
-          {canResume && (
-            <button
-              type="button"
-              className="btn btn-navy"
-              onClick={() => onResume(job?.id)}
-              disabled={Boolean(controlLoading)}
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-              {controlLoading === 'resume' ? 'Resuming...' : `Resume (Offset ${job?.current_offset})`}
-            </button>
-          )}
-
-          {(isActive || canResume) && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onCancel(job?.id)}
-              disabled={Boolean(controlLoading)}
-            >
-              <Square size={14} aria-hidden="true" />
-              Cancel
-            </button>
-          )}
-
-          {!isActive && failedBatchesCount > 0 && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onRetryFailed(job?.id)}
-              disabled={Boolean(controlLoading)}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              Retry Failed ({failedBatchesCount})
-            </button>
-          )}
-        </div>
-      </form>
-
-      {/* Durable Job Progress Telemetry */}
-      {!job ? (
-        <div className="empty-state">
-          No company master API import job recorded yet. Run a test connection or start a batch
-          sync above.
-        </div>
-      ) : (
+      {/* Historical Company Job Reference */}
+      {job && (
         <div
           style={{
             border: '1px solid var(--border-subtle)',
@@ -243,27 +146,18 @@ export default function CompanyApiImportPanel({
           <div className="panel-header" style={{ marginBottom: '0.65rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <Activity size={16} aria-hidden="true" />
-              <strong>Job #{job.id}</strong>
+              <strong>Last Recorded Historical Company Sync (#{job.id})</strong>
               <span className={`badge ${getStatusBadgeClass(job.status)}`}>{job.status}</span>
-              <span className="badge badge--neutral">{job.job_mode || 'SYNC'}</span>
-              {jobStatusData?.worker_alive && (
-                <span className="badge badge--valid">Worker Active (Polling 2s)</span>
-              )}
+              <span className="badge badge--neutral">Historical Archive</span>
             </div>
             <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
-              {progressPct !== null ? `${progressPct.toFixed(2)}%` : 'Progress pending'}
+              {progressPct !== null ? `${progressPct.toFixed(2)}%` : 'Archived'}
             </div>
           </div>
 
-          {progressPct !== null && (
-            <div className="dist-bar-track" style={{ height: '10px', marginBottom: '0.85rem' }}>
-              <div className="dist-bar-fill" style={{ width: `${Math.min(100, progressPct)}%` }} />
-            </div>
-          )}
-
           <div className="stats-grid" style={{ marginBottom: '0.85rem' }}>
             <div className="stat-card">
-              <div className="stat-label">API Total Reported</div>
+              <div className="stat-label">API Total Searchable</div>
               <div className="stat-value" style={{ fontSize: '1.15rem' }}>
                 {job.api_total_records != null
                   ? Number(job.api_total_records).toLocaleString('en-IN')
@@ -272,12 +166,12 @@ export default function CompanyApiImportPanel({
               <div className="stat-meta">Updated: {job.api_updated_date || 'N/A'}</div>
             </div>
             <div className="stat-card">
-              <div className="stat-label">Processed / Offset</div>
+              <div className="stat-label">Historical Offset / Pages</div>
               <div className="stat-value" style={{ fontSize: '1.15rem' }}>
                 {Number(job.total_records || 0).toLocaleString('en-IN')}
               </div>
               <div className="stat-meta">
-                Next offset: <span className="mono">{job.current_offset ?? 0}</span> · Pages:{' '}
+                Last offset: <span className="mono">{job.current_offset ?? 0}</span> · Pages:{' '}
                 <span className="mono">{job.pages_processed ?? 0}</span>
               </div>
             </div>
@@ -292,12 +186,12 @@ export default function CompanyApiImportPanel({
               </div>
             </div>
             <div className="stat-card">
-              <div className="stat-label">Failed / Last Batch</div>
+              <div className="stat-label">Preserved Local Records</div>
               <div className="stat-value" style={{ fontSize: '1.15rem' }}>
-                {Number(job.failed_records || 0).toLocaleString('en-IN')} rows
+                {Number(jobStatusData?.total_companies_in_db ?? 0).toLocaleString('en-IN')}
               </div>
               <div className="stat-meta">
-                Last batch: {formatIsoDate(job.last_successful_batch_at || job.completed_at)}
+                Completed: {formatIsoDate(job.completed_at || job.last_successful_batch_at)}
               </div>
             </div>
           </div>
@@ -326,19 +220,10 @@ export default function CompanyApiImportPanel({
             )}
           </div>
 
-          {job.last_error && (
-            <div className="alert-box alert-box--error" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
-              <div style={{ fontSize: '0.84rem' }}>
-                <strong>Last Error:</strong> {job.last_error}
-              </div>
-            </div>
-          )}
-
           {recentBatches.length > 0 && (
             <div style={{ marginTop: '0.9rem' }}>
               <h3 style={{ margin: '0 0 0.45rem', fontSize: '0.86rem' }}>
-                Recent Batch Telemetry (Latest {recentBatches.length})
+                Historical Batch Telemetry (Reference Only — Latest {recentBatches.length})
               </h3>
               <div className="table-scroll">
                 <table className="results-table" style={{ minWidth: '640px' }}>

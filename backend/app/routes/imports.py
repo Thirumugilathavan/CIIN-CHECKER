@@ -233,6 +233,14 @@ def company_master_import_status():
 @require_admin_access
 def start_company_master_background_import():
     """Launch a durable resumable paginated background import from data.gov.in."""
+    if not current_app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        payload, code = build_error_response(
+            "BULK_CIN_IMPORT_DISABLED",
+            "Bulk CIN downloading is disabled. CIN lookups query the official data.gov.in API live on demand.",
+            403,
+        )
+        return jsonify(payload), code
+
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         payload, code = build_error_response("INVALID_PAYLOAD", "JSON body must be an object.", 400)
@@ -322,6 +330,14 @@ def pause_company_master_background_import():
 @require_admin_access
 def resume_company_master_background_import():
     """Resume a paused, interrupted, cancelled, or partially completed company import from saved offset."""
+    if not current_app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        payload, code = build_error_response(
+            "BULK_CIN_IMPORT_DISABLED",
+            "Bulk CIN downloading is disabled. Historical import jobs cannot be resumed in live API mode.",
+            403,
+        )
+        return jsonify(payload), code
+
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         body = {}
@@ -389,6 +405,14 @@ def cancel_company_master_background_import():
 @require_admin_access
 def retry_company_master_failed_batches():
     """Retry any failed offset batches recorded on a background company import job."""
+    if not current_app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        payload, code = build_error_response(
+            "BULK_CIN_IMPORT_DISABLED",
+            "Bulk CIN downloading is disabled. Failed batch retries are disabled in live API mode.",
+            403,
+        )
+        return jsonify(payload), code
+
     body = request.get_json(silent=True) or {}
     import_id = body.get("import_id") if isinstance(body, dict) else None
     try:
@@ -418,6 +442,14 @@ def retry_company_master_failed_batches():
 @require_admin_access
 def trigger_company_master_import():
     """Controlled synchronous paginated import from data.gov.in Company Master Data API (max 100/request)."""
+    if not current_app.config.get("COMPANY_BULK_IMPORT_ENABLED", False):
+        payload, code = build_error_response(
+            "BULK_CIN_IMPORT_DISABLED",
+            "Bulk CIN downloading is disabled. Individual CIN searches retrieve records live from data.gov.in.",
+            403,
+        )
+        return jsonify(payload), code
+
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         payload, code = build_error_response("INVALID_PAYLOAD", "JSON body must be an object.", 400)

@@ -32,7 +32,8 @@ export default function Checker({ validation }) {
           CIN &amp; LLPIN Bulk Checker
         </h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Validate structure, decode CIN segments, and check local PostgreSQL company &amp; LLP records.
+          Validate CIN/LLPIN structure locally, look up CINs live via the official data.gov.in API
+          (without bulk storing), and query imported LLP records in local PostgreSQL.
         </p>
       </div>
 

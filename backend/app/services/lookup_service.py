@@ -6,14 +6,21 @@ import csv
 import io
 import re
 
+from flask import current_app
 from sqlalchemy import func, or_, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models import Company, DataSource, DatasetImport, LLP
-from app.services.data_gov_client import DATA_COVERAGE_NOTE
+from app.services.company_import_service import normalize_live_api_company
+from app.services.data_gov_client import DATA_COVERAGE_NOTE, DataGovApiError, fetch_company_by_cin
 
 NOT_FOUND_MESSAGE = "No matching record found in the currently available dataset."
+API_NOT_FOUND_MESSAGE = (
+    "No matching record found in the data.gov.in RoC Company Master Data API. "
+    "Note: This does not prove the company does not exist on live MCA portals."
+)
 NOT_CHECKED_MESSAGE = "Database lookup skipped because identifier format is invalid or unknown."
 FORMULA_TRIGGER_RE = re.compile(r"^[=+\-@\t\r]")
 
@@ -29,7 +36,7 @@ def check_database_health() -> tuple[bool, dict]:
 
 
 def lookup_company_by_cin(normalized_cin: str) -> dict | None:
-    """Look up a single company record by normalized 21-character CIN."""
+    """Look up a single company record by normalized 21-character CIN in local PostgreSQL (fallback only)."""
     record = (
         db.session.query(Company)
         .options(joinedload(Company.source))
@@ -37,6 +44,86 @@ def lookup_company_by_cin(normalized_cin: str) -> dict | None:
         .first()
     )
     return record.to_dict() if record else None
+
+
+def lookup_company_live_or_fallback(normalized_cin: str) -> dict:
+    """Query live data.gov.in API by CIN (without persisting); fall back to local DB only on API error."""
+    try:
+        api_res = fetch_company_by_cin(normalized_cin)
+    except DataGovApiError as exc:
+        local_record = None
+        db_fallback_error = None
+        try:
+            local_record = lookup_company_by_cin(normalized_cin)
+        except SQLAlchemyError as db_exc:
+            db_fallback_error = type(db_exc).__name__
+
+        if local_record is not None:
+            return {
+                "record": local_record,
+                "lookup_source": "LOCAL_FALLBACK",
+                "is_live_api": False,
+                "is_fallback": True,
+                "api_error": str(exc),
+                "api_updated_date": None,
+                "status_code": 200,
+                "coverage_note": DATA_COVERAGE_NOTE,
+                "message": (
+                    f"data.gov.in API unavailable ({exc}). Showing previously saved local PostgreSQL record "
+                    "(fallback snapshot only; may be outdated)."
+                ),
+            }
+
+        http_code = 504 if exc.status_code == 504 else 503
+        msg = (
+            f"Live CIN lookup failed because the data.gov.in API is unavailable ({exc}) "
+            "and no local fallback record exists."
+        )
+        if db_fallback_error:
+            msg += f" (Local fallback also unavailable: {db_fallback_error}.)"
+        return {
+            "record": None,
+            "lookup_source": "API_ERROR",
+            "is_live_api": False,
+            "is_fallback": False,
+            "api_error": str(exc),
+            "api_updated_date": None,
+            "status_code": http_code,
+            "coverage_note": DATA_COVERAGE_NOTE,
+            "message": msg,
+        }
+
+    if api_res["matched"] and api_res["raw_record"] is not None:
+        normalized_record = normalize_live_api_company(
+            api_res["raw_record"],
+            updated_date=api_res.get("updated_date"),
+        )
+        return {
+            "record": normalized_record,
+            "lookup_source": "DATA_GOV_LIVE_API",
+            "is_live_api": True,
+            "is_fallback": False,
+            "api_error": None,
+            "api_updated_date": api_res.get("updated_date"),
+            "status_code": 200,
+            "coverage_note": api_res.get("coverage_note", DATA_COVERAGE_NOTE),
+            "message": (
+                "Live record retrieved from official data.gov.in RoC Company Master Data API "
+                "(not stored in local database)."
+            ),
+        }
+
+    return {
+        "record": None,
+        "lookup_source": "DATA_GOV_LIVE_API",
+        "is_live_api": True,
+        "is_fallback": False,
+        "api_error": None,
+        "api_updated_date": api_res.get("updated_date"),
+        "status_code": 404,
+        "coverage_note": api_res.get("coverage_note", DATA_COVERAGE_NOTE),
+        "message": API_NOT_FOUND_MESSAGE,
+    }
 
 
 def lookup_llp_by_llpin(normalized_llpin: str) -> dict | None:
@@ -56,20 +143,67 @@ def bulk_lookup_records(
     cin_identifiers: list[str],
     llpin_identifiers: list[str],
 ) -> tuple[dict[str, dict], dict[str, dict]]:
-    """Batch-fetch matching company and LLP records in at most two IN queries."""
+    """Query live data.gov.in API for CINs (local DB fallback on outage) and PostgreSQL for LLPINs."""
     companies_by_cin: dict[str, dict] = {}
     llps_by_llpin: dict[str, dict] = {}
 
     unique_cins = list(dict.fromkeys(c for c in cin_identifiers if c))
-    if unique_cins:
-        company_rows = (
+    live_cap = int(current_app.config.get("BULK_VALIDATE_LIVE_CIN_LIMIT", 15)) if current_app else 15
+
+    # Local fallback map fetched only when needed (exceeded batch cap or API unavailable)
+    overflow_cins = unique_cins[live_cap:]
+    local_overflow_map: dict[str, dict] = {}
+    if overflow_cins:
+        for row in (
             db.session.query(Company)
             .options(joinedload(Company.source))
-            .filter(Company.cin.in_(unique_cins))
+            .filter(Company.cin.in_(overflow_cins))
             .all()
-        )
-        for row in company_rows:
-            companies_by_cin[row.cin.upper()] = row.to_dict()
+        ):
+            local_overflow_map[row.cin.upper()] = row.to_dict()
+
+    for cin in unique_cins[:live_cap]:
+        res = lookup_company_live_or_fallback(cin)
+        meta = {
+            "lookup_source": res["lookup_source"],
+            "is_live_api": res["is_live_api"],
+            "is_fallback": res["is_fallback"],
+            "api_error": res.get("api_error"),
+            "api_updated_date": res.get("api_updated_date"),
+            "message": res["message"],
+        }
+        if res["record"] is not None:
+            companies_by_cin[cin] = {**res["record"], "_lookup_meta": meta}
+        else:
+            companies_by_cin[cin] = {"_not_found_meta": meta}
+
+    for cin in overflow_cins:
+        local_rec = local_overflow_map.get(cin)
+        if local_rec is not None:
+            meta = {
+                "lookup_source": "LOCAL_FALLBACK",
+                "is_live_api": False,
+                "is_fallback": True,
+                "api_error": None,
+                "message": (
+                    f"Batch live API lookup is capped at {live_cap} unique CINs per request; "
+                    "showing matching local PostgreSQL snapshot record."
+                ),
+            }
+            companies_by_cin[cin] = {**local_rec, "_lookup_meta": meta}
+        else:
+            companies_by_cin[cin] = {
+                "_not_found_meta": {
+                    "lookup_source": "SKIPPED_BULK_LIMIT",
+                    "is_live_api": False,
+                    "is_fallback": False,
+                    "api_error": None,
+                    "message": (
+                        f"Batch live API lookup is limited to {live_cap} unique CINs per request; "
+                        "check individual CINs in Directory Search for live data.gov.in details."
+                    ),
+                }
+            }
 
     unique_llpin_variants: list[str] = []
     for llpin in llpin_identifiers:
@@ -537,8 +671,13 @@ def get_dataset_statistics() -> dict:
 
     return {
         "total_companies": int(total_companies),
+        "local_fallback_companies": int(total_companies),
         "total_llps": int(total_llps),
         "total_records": int(total_companies) + int(total_llps),
+        "cin_lookup_mode": "LIVE_DATA_GOV_API",
+        "bulk_cin_import_enabled": bool(current_app.config.get("COMPANY_BULK_IMPORT_ENABLED", False))
+        if current_app
+        else False,
         "active_companies": active_companies,
         "inactive_or_other_companies": inactive_or_other_companies,
         "active_llps": active_llps,
@@ -567,7 +706,8 @@ def get_dataset_statistics() -> dict:
             latest_import.imported_at.isoformat() if latest_import and latest_import.imported_at else None
         ),
         "dataset_coverage_note": (
-            "All statistics reflect records currently imported into local PostgreSQL—not live MCA totals. "
+            "CIN searches query the official data.gov.in API live (existing PostgreSQL company rows are preserved as read-only fallback); "
+            "LLPIN searches query the imported PostgreSQL LLP dataset. "
             + DATA_COVERAGE_NOTE
         ),
     }

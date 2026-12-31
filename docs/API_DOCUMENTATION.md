@@ -50,11 +50,14 @@ Validates mixed CIN/LLPIN/unknown inputs and runs batched `IN` queries against `
 
 ---
 
-## 3. Companies Endpoints
+## 3. Companies Endpoints (Live API Lookup + Preserved Fallback)
 
-- **`GET /api/v1/companies`**: Paginated company listing with search & filters (`page`, `per_page`, `q`, `status`, `state`, `category`, `company_class`).
-- **`GET /api/v1/companies/export`**: Downloads filtered company records from PostgreSQL as formula-safe CSV.
-- **`GET /api/v1/companies/<cin>`**: Validates CIN format (`400` on invalid syntax) and returns full company record (`200` if `FOUND`, `404` if `NOT_FOUND`).
+- **`GET /api/v1/companies/<cin>`**:
+  1. Validates CIN format locally (`400 INVALID_IDENTIFIER` on syntax error).
+  2. Queries `https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a` live via exact uppercase `filters[CIN]=<CIN>` without persisting results to PostgreSQL (`200 FOUND` with `lookup_source: "DATA_GOV_LIVE_API"`, `is_live_api: true`, `404 NOT_FOUND` if the API returned zero matches).
+  3. Only if `data.gov.in` times out or fails (`DataGovApiError`), falls back read-only to preserved PostgreSQL `companies` rows (`200 FOUND` with `lookup_source: "LOCAL_FALLBACK"`, `is_fallback: true`) or returns `503` / `504 DATA_GOV_API_UNAVAILABLE` (`database_status: "API_ERROR"`).
+- **`GET /api/v1/companies`**: Paginated read-only listing of preserved local company snapshot records (`page`, `per_page`, `q`, `status`, `state`, `category`, `company_class`).
+- **`GET /api/v1/companies/export`**: Downloads preserved local company snapshot records as formula-safe CSV.
 
 ---
 
@@ -98,22 +101,10 @@ Protected by `require_admin_access`:
 - When `ADMIN_IMPORT_TOKEN` is blank: blocked (`403`) in production; restricted to localhost loopback in development.
 
 1. **`GET /api/v1/import/company-master/test`**
-   - Verifies live `data.gov.in` connectivity, returns `total_available` (`3,738,721`), `updated_date`, `latency_ms`, `recommended_batch_size`, and coverage disclaimer without exposing credentials.
-2. **`POST /api/v1/import/company-master/start`**
-   - Starts a durable resumable background worker (`202 Accepted`). Body: `{ "batch_size": 100, "limit": 200, "offset": 0, "resume_from_last": false }` (`batch_size` `1..500`; omit `limit` for full dataset sync). Prevents simultaneous conflicting jobs (`409 IMPORT_ALREADY_RUNNING`).
-3. **`POST /api/v1/import/company-master/pause`**
-   - Signals active job to pause cleanly after committing its current batch, preserving `current_offset`.
-4. **`POST /api/v1/import/company-master/resume`**
-   - Resumes a `PAUSED`, `INTERRUPTED`, `PARTIAL`, `FAILED`, or `CANCELLED` job directly from its checkpointed `current_offset` (`202 Accepted`).
-5. **`POST /api/v1/import/company-master/cancel`**
-   - Safely cancels a running or paused job after committing any completed batch, retaining all imported rows.
-6. **`POST /api/v1/import/company-master/retry-failed`**
-   - Replays any `failed_offsets` recorded on a partial/interrupted job (`202 Accepted`).
-7. **`POST /api/v1/import/company-master`**
-   - Controlled synchronous import. Body: `{ "limit": 10, "page_size": 10, "offset": 0 }` (`limit` and `page_size` capped at `1..100`).
-8. **`POST /api/v1/import/preview`**
+   - Verifies live `data.gov.in` connectivity, returns `total_available` (`3,738,721`), `updated_date`, `latency_ms`, `cin_lookup_mode: "LIVE_DATA_GOV_API"`, `bulk_import_enabled: false`, and coverage disclaimer without exposing credentials.
+2. **Bulk Company Sync Endpoints (`403 BULK_CIN_IMPORT_DISABLED` by default when `COMPANY_BULK_IMPORT_ENABLED=false`)**
+   - `POST /api/v1/import/company-master`, `POST /api/v1/import/company-master/start`, `/resume`, and `/retry-failed` are disabled by default to prevent accidental bulk downloading of millions of CIN records. `POST /api/v1/import/company-master/pause` and `/cancel` remain enabled to safely stop any job.
+3. **`POST /api/v1/import/preview`**
    - Multipart form upload (`file`: `.csv` or `.xlsx`, `dataset_kind`: `llp` | `company`). Returns `headers`, first 5 `sample_rows`, `total_rows`, `auto_mapping`, and `target_fields` for manual column mapping review before import.
-9. **`POST /api/v1/import/companies/upload`**
-   - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`).
-10. **`POST /api/v1/import/llps/upload`**
-    - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`) for MCA CDM / manual LLP datasets. Performs non-destructive upserts and preserves existing valid DB fields.
+4. **`POST /api/v1/import/llps/upload`**
+   - Multipart form upload (`file`: `.csv` or `.xlsx`, optional `column_mapping` JSON string; default max `25 MB` / `MAX_UPLOAD_FILE_BYTES`, max `100,000` rows / `MAX_UPLOAD_ROWS`) for MCA CDM / manual LLP datasets. Performs non-destructive upserts into PostgreSQL `llps` and preserves existing valid DB fields.

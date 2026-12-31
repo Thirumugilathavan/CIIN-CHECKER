@@ -243,6 +243,60 @@ def normalize_company_record(raw_row: dict[str, Any]) -> tuple[dict[str, Any] | 
     return normalized, None
 
 
+def normalize_live_api_company(
+    raw_row: dict[str, Any],
+    *,
+    updated_date: str | None = None,
+) -> dict[str, Any] | None:
+    """Normalize a live data.gov.in API record into JSON-ready response shape without DB persistence."""
+    normalized, err = normalize_company_record(raw_row)
+    if err or normalized is None:
+        return None
+
+    return {
+        "id": None,
+        "cin": normalized["cin"],
+        "company_name": normalized["company_name"],
+        "company_status": normalized["company_status"],
+        "listing_status": normalized["listing_status"],
+        "company_class": normalized["company_class"],
+        "company_category": normalized["company_category"],
+        "company_subcategory": normalized["company_subcategory"],
+        "incorporation_date": (
+            normalized["incorporation_date"].isoformat()
+            if normalized["incorporation_date"]
+            else None
+        ),
+        "registration_year": normalized["registration_year"],
+        "state_code": normalized["state_code"],
+        "registered_state": normalized["registered_state"],
+        "roc_code": normalized["roc_code"],
+        "authorized_capital": (
+            str(normalized["authorized_capital"])
+            if normalized["authorized_capital"] is not None
+            else None
+        ),
+        "paid_up_capital": (
+            str(normalized["paid_up_capital"])
+            if normalized["paid_up_capital"] is not None
+            else None
+        ),
+        "registered_office_address": normalized["registered_office_address"],
+        "indian_foreign_company": normalized["indian_foreign_company"],
+        "nic_code": normalized["nic_code"],
+        "industrial_classification": normalized["industrial_classification"],
+        "source_id": None,
+        "source": {
+            "source_name": f"{DATA_GOV_SOURCE_NAME} (Live API)",
+            "source_type": "LIVE_API",
+            "source_url": DATA_GOV_RESOURCE_URL,
+        },
+        "last_verified_at": updated_date,
+        "created_at": None,
+        "updated_at": None,
+    }
+
+
 def _get_or_create_source(
     source_name: str,
     source_type: str,

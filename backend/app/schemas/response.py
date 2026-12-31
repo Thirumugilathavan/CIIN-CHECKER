@@ -3,9 +3,15 @@
 from app.services.lookup_service import NOT_CHECKED_MESSAGE, NOT_FOUND_MESSAGE
 
 
-def build_validation_item_response(validation_result: dict, record: dict | None) -> dict:
-    """Combine structural validation output with optional PostgreSQL lookup record."""
+def build_validation_item_response(
+    validation_result: dict,
+    record: dict | None,
+    lookup_meta: dict | None = None,
+) -> dict:
+    """Combine structural validation output with live API / PostgreSQL lookup record."""
     format_valid = validation_result["format_valid"]
+    meta = dict(lookup_meta) if isinstance(lookup_meta, dict) else {}
+
     if not format_valid:
         database_status = "NOT_CHECKED"
         first_error = (
@@ -14,12 +20,20 @@ def build_validation_item_response(validation_result: dict, record: dict | None)
             else "Identifier failed format validation."
         )
         message = first_error
+        lookup_source = "NONE"
     elif record is not None:
         database_status = "FOUND"
-        message = "Matching record found in the local dataset."
+        lookup_source = meta.get("lookup_source") or "LOCAL_DATABASE"
+        message = meta.get("message") or "Matching record found in the local dataset."
     else:
-        database_status = "NOT_FOUND"
-        message = NOT_FOUND_MESSAGE
+        lookup_source = meta.get("lookup_source") or "LOCAL_DATABASE"
+        if lookup_source == "API_ERROR":
+            database_status = "API_ERROR"
+        elif lookup_source == "SKIPPED_BULK_LIMIT":
+            database_status = "NOT_CHECKED"
+        else:
+            database_status = "NOT_FOUND"
+        message = meta.get("message") or NOT_FOUND_MESSAGE
 
     return {
         "original_input": validation_result["original_input"],
@@ -28,6 +42,12 @@ def build_validation_item_response(validation_result: dict, record: dict | None)
         "format_valid": format_valid,
         "validation_status": validation_result["validation_status"],
         "database_status": database_status,
+        "lookup_source": lookup_source,
+        "is_live_api": bool(meta.get("is_live_api", False)),
+        "is_fallback": bool(meta.get("is_fallback", False)),
+        "api_error": meta.get("api_error"),
+        "api_updated_date": meta.get("api_updated_date"),
+        "coverage_note": meta.get("coverage_note"),
         "message": message,
         "errors": validation_result["errors"],
         "warnings": validation_result["warnings"],

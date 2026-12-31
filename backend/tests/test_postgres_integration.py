@@ -38,6 +38,26 @@ def test_live_postgres_end_to_end_read_flows():
     assert single.status_code == 200
     assert single.get_json()["database_status"] == "FOUND"
 
+    # Non-cached CIN lookup hits live data.gov.in API without persisting into PostgreSQL
+    with dev_app.app_context():
+        baseline_c = db.session.query(func.count(Company.id)).scalar()
+    live_non_cached = client.get("/api/v1/companies/L17110MH1973PLC019786")
+    assert live_non_cached.status_code == 200
+    live_data = live_non_cached.get_json()
+    assert live_data["lookup_source"] == "DATA_GOV_LIVE_API"
+    assert live_data["is_live_api"] is True
+    assert "RELIANCE" in live_data["record"]["company_name"]
+    with dev_app.app_context():
+        assert db.session.query(func.count(Company.id)).scalar() == baseline_c
+
+    # Confirm bulk CIN start is disabled by default & no worker is running
+    bulk_start = client.post("/api/v1/import/company-master/start", json={"limit": 10})
+    assert bulk_start.status_code == 403
+    assert bulk_start.get_json()["error"] == "BULK_CIN_IMPORT_DISABLED"
+    status_res = client.get("/api/v1/import/company-master/status").get_json()
+    assert status_res["worker_alive"] is False
+    assert status_res["bulk_import_enabled"] is False
+
     llp_listing = client.get("/api/v1/llps?per_page=5")
     assert llp_listing.status_code == 200
     llp_data = llp_listing.get_json()

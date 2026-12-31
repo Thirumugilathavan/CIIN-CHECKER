@@ -70,10 +70,33 @@ export default function ResultCard({ item }) {
           <div className="detail-field-value mono">{item.normalized_identifier || '—'}</div>
         </div>
         <div className="detail-field">
-          <div className="detail-field-label">Database Lookup Result</div>
+          <div className="detail-field-label">
+            {isCin ? 'Live API / Lookup Result' : 'Database Lookup Result'}
+          </div>
           <div className="detail-field-value">{item.message}</div>
         </div>
       </div>
+
+      {item.database_status === 'API_ERROR' && !item.record && (
+        <div className="alert-box alert-box--error" style={{ marginBottom: '0.85rem' }}>
+          <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+          <div style={{ fontSize: '0.85rem' }}>
+            <strong>data.gov.in API Unavailable:</strong>{' '}
+            {item.api_error || item.message || 'Live API service error; no local fallback record exists.'}
+          </div>
+        </div>
+      )}
+
+      {(item.is_fallback || item.lookup_source === 'LOCAL_FALLBACK') && item.record && (
+        <div className="alert-box alert-box--warning" style={{ marginBottom: '0.85rem' }}>
+          <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+          <div style={{ fontSize: '0.84rem' }}>
+            <strong>Local Fallback Notice:</strong> Live data.gov.in lookup failed (
+            {item.api_error || 'API unavailable'}). Showing preserved local PostgreSQL record,
+            which may be outdated.
+          </div>
+        </div>
+      )}
 
       {/* CIN Decoded Segments */}
       {isCin && item.decoded && (
@@ -156,11 +179,15 @@ export default function ResultCard({ item }) {
         </>
       )}
 
-      {/* Local PostgreSQL Record Details (when FOUND) */}
+      {/* Matched Record Details (Live API for CIN, Local DB for LLP or Offline Fallback) */}
       {item.record && (
         <>
           <h4 style={{ margin: '0.5rem 0 0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
-            Local PostgreSQL Registry Record
+            {isLlpin
+              ? 'Local PostgreSQL MCA LLP Record'
+              : item.is_fallback || item.lookup_source === 'LOCAL_FALLBACK'
+                ? 'Local Fallback Company Record (May Be Outdated)'
+                : 'Live data.gov.in Company Record (Not Stored in PostgreSQL)'}
           </h4>
           <div className="detail-grid">
             <div className="detail-field">
