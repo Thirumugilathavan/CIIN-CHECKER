@@ -11,22 +11,36 @@ import config
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def test_vercel_json_routes_api_and_spa_cleanly():
+def test_vercel_services_config_matches_official_schema_and_no_duplicate_root_app():
     vercel_cfg = json.loads((REPO_ROOT / "vercel.json").read_text(encoding="utf-8"))
-    assert vercel_cfg["outputDirectory"] == "frontend/dist"
-    assert "cd frontend" in vercel_cfg["buildCommand"]
-    assert "api/index.py" in vercel_cfg["functions"]
+
+    # Duplicate root Flask wrappers must not exist (would trigger 3 detected apps on Vercel)
+    assert not (REPO_ROOT / "api").exists()
+    assert not (REPO_ROOT / "requirements.txt").exists()
+    assert not (REPO_ROOT / ".python-version").exists()
+
+    # Services-mode forbidden top-level keys must not be at root
+    for forbidden_top in ("buildCommand", "outputDirectory", "installCommand", "framework", "functions"):
+        assert forbidden_top not in vercel_cfg
+
+    services = vercel_cfg["services"]
+    assert set(services.keys()) == {"frontend", "backend"}
+
+    assert services["frontend"]["root"] == "frontend"
+    assert services["frontend"]["framework"] == "vite"
+    assert services["frontend"]["outputDirectory"] == "dist"
+    assert "bindings" not in services["frontend"]
+
+    assert services["backend"]["root"] == "backend"
+    assert services["backend"]["framework"] == "flask"
+    assert services["backend"]["entrypoint"] == "run.py"
+    assert (REPO_ROOT / "backend" / "run.py").is_file()
+    assert (REPO_ROOT / "backend" / "requirements.txt").is_file()
+    assert (REPO_ROOT / "backend" / ".python-version").read_text(encoding="utf-8").strip() == "3.12"
 
     rewrites = vercel_cfg["rewrites"]
-    assert rewrites[0] == {"source": "/api/(.*)", "destination": "/api/index"}
-    assert rewrites[1]["destination"] == "/index.html"
-
-    # Root requirements.txt & .python-version present for Vercel Python runtime
-    root_reqs = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
-    assert "Flask>=" in root_reqs
-    assert "psycopg[binary]>=" in root_reqs
-    assert "gunicorn" not in root_reqs.lower()
-    assert (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip() == "3.12"
+    assert rewrites[0] == {"source": "/api/(.*)", "destination": {"service": "backend"}}
+    assert rewrites[-1] == {"source": "/(.*)", "destination": {"service": "frontend"}}
 
 
 def test_config_enables_nullpool_and_vercel_origin_when_vercel_env_set(monkeypatch):
@@ -39,16 +53,17 @@ def test_config_enables_nullpool_and_vercel_origin_when_vercel_env_set(monkeypat
     assert "https://cin-checker-preview.vercel.app" in origins
 
 
-def test_vercel_api_entrypoint_exports_flask_app_and_handles_routes():
+def test_canonical_backend_entrypoint_run_py_on_vercel_env():
     env = {
         **os.environ,
         "VERCEL": "1",
-        "SECRET_KEY": "vercel-entrypoint-test-secret",
+        "SECRET_KEY": "vercel-services-test-secret",
     }
+    env.pop("FLASK_ENV", None)
     script = "\n".join(
         [
-            "from api.index import app",
-            "rules = {r.rule for r in app.url_map.iter_rules()}",
+            "import run",
+            "rules = {r.rule for r in run.app.url_map.iter_rules()}",
             "expected = {",
             "  '/api/v1/health',",
             "  '/api/v1/validate',",
@@ -58,22 +73,23 @@ def test_vercel_api_entrypoint_exports_flask_app_and_handles_routes():
             "}",
             "missing = expected - rules",
             "assert not missing, f'Missing routes: {missing}'",
-            "assert app.config['COMPANY_BULK_IMPORT_ENABLED'] is False",
-            "assert app.config['SQLALCHEMY_ENGINE_OPTIONS']['poolclass'].__name__ == 'NullPool'",
-            "client = app.test_client()",
+            "assert run.app.debug is False",
+            "assert run.app.config['COMPANY_BULK_IMPORT_ENABLED'] is False",
+            "assert run.app.config['SQLALCHEMY_ENGINE_OPTIONS']['poolclass'].__name__ == 'NullPool'",
+            "client = run.app.test_client()",
             "h = client.get('/api/v1/health')",
             "assert h.status_code == 200 and h.get_json()['database'] == 'connected'",
             "llp = client.get('/api/v1/llps/AAY-4691')",
             "assert llp.status_code == 200 and llp.get_json()['verification_status'] == 'NAME_UNAVAILABLE'",
-            "print('VERCEL_ENTRYPOINT_OK')",
+            "print('VERCEL_BACKEND_RUN_PY_OK')",
         ]
     )
     proc = subprocess.run(
         [sys.executable, "-c", script],
-        cwd=str(REPO_ROOT),
+        cwd=str(REPO_ROOT / "backend"),
         env=env,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert proc.stdout.strip() == "VERCEL_ENTRYPOINT_OK"
+    assert proc.stdout.strip() == "VERCEL_BACKEND_RUN_PY_OK"

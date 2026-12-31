@@ -43,8 +43,6 @@ Chartered Accountants, Company Secretaries, legal counsel, compliance analysts, 
 
 ```text
 CIIN-CHECKER/
-├── api/
-│   └── index.py                  # Vercel Python Flask Serverless Function entrypoint (exports `app`)
 ├── frontend/                     # React 19 + Vite public verification web app
 │   ├── public/
 │   └── src/
@@ -68,9 +66,7 @@ CIIN-CHECKER/
 ├── docs/                         # API, database, setup, and MCA format research documentation
 ├── ai-chats/                     # Reserved for original unedited AI conversation Markdown exports
 │   └── README.md
-├── vercel.json                   # Single-project Vercel build, Python limits & API/SPA rewrites
-├── requirements.txt              # Root serverless runtime dependencies for Vercel Python runtime
-├── .python-version               # Pinned Python 3.12 runtime for Vercel / PaaS
+├── vercel.json                   # Vercel Services config (frontend Vite + backend Flask + top-level rewrites)
 ├── .vercelignore                 # Excludes local .env files, venv, node_modules & test artifacts
 ├── SUBMISSION_CHECKLIST.md       # Final evaluation deliverables checklist
 ├── .gitignore                    # Excludes .env files, venv, node_modules, dist, logs, and local DB artifacts
@@ -222,19 +218,17 @@ npm run build
 
 ## Deployment Guide
 
-### 1. Single-Project Full-Stack Deployment on Vercel (Recommended — Free Hobby Plan)
+### 1. Full-Stack Vercel Services Deployment (Recommended — Free Hobby Plan)
 
-Deploy **both** the React/Vite frontend and the Flask backend inside **one Vercel project** at the same origin (zero cross-origin CORS configuration required for browser requests, zero paid add-ons required):
+Deploy **both** the React/Vite frontend and the canonical Flask backend inside **one Vercel project** using Vercel Services (`services.frontend` + `services.backend` in [`vercel.json`](vercel.json)) at the same origin:
 
 - **GitHub Repository / Branch:** `https://github.com/Thirumugilathavan/CIIN-CHECKER` · `feature/data-integration-dashboard`
-- **Root Directory:** `.` (repository root — leave empty / root default in Vercel Project Settings)
-- **Framework / Build Configuration ([`vercel.json`](vercel.json)):**
-  - **Install Command:** `cd frontend && npm ci`
-  - **Build Command:** `cd frontend && npm run build`
-  - **Output Directory:** `frontend/dist`
-  - **Backend Entrypoint:** [`api/index.py`](api/index.py) (exports Flask WSGI `app`) using root [`requirements.txt`](requirements.txt) (~42 MB runtime footprint, well under Vercel's 250 MB limit) and [`/.python-version`](.python-version) (`3.12`)
-  - **Rewrites:** `/api/(.*)` → `/api/index` and SPA fallback routes → `/index.html`
-  - **Function Timeout (`maxDuration`):** `60` seconds configured on `api/index.py` (within Hobby plan Fluid Compute limits)
+- **Root Directory:** `.` (repository root — leave empty / root default in Vercel Project Settings so Vercel applies root [`vercel.json`](vercel.json) to two services: `frontend` + `backend`, without detecting a duplicate root `app`)
+- **Vercel Services Configuration ([`vercel.json`](vercel.json)):**
+  - **`frontend` service (`root: "frontend"`):** `framework: "vite"`, `installCommand: "npm ci"`, `buildCommand: "npm run build"`, `outputDirectory: "dist"`
+  - **`backend` service (`root: "backend"`):** `framework: "flask"`, `entrypoint: "run.py"` using [`backend/requirements.txt`](backend/requirements.txt) (~42 MB runtime subset, well under Vercel's 250 MB limit) and [`backend/.python-version`](backend/.python-version) (`3.12`)
+  - **Top-Level Rewrites:** `/api/(.*)` → `{ "service": "backend" }`, SPA routes → `{ "service": "frontend", "path": "/index.html" }`, static fallback `/(.*)` → `{ "service": "frontend" }` (no `services.frontend.bindings` needed because the browser calls same-origin `/api/v1`)
+  - **Function Timeout & Exclusions:** `maxDuration: 60` (within Hobby plan Fluid Compute limits) and `excludeFiles` omitting local venv, tests, caches, and `.env*`
   - **Serverless Connection Pooling:** [`backend/config.py`](backend/config.py) detects `VERCEL` automatically and switches SQLAlchemy to `NullPool` so frozen serverless containers never exhaust Render PostgreSQL `max_connections` (`100`).
   - **Database Policy:** Connect to your existing migrated Render PostgreSQL database (`cin-checker-db`) via its External URL with TLS (`sslmode=require` automatically enforced by `config.py`). **Do not** run automatic migrations during Vercel builds or cold starts — the database schema is already at Alembic revision `02c2d031952e (head)` with `100` CIN and `25,259` LLP records intact.
 
@@ -260,9 +254,9 @@ Deploy **both** the React/Vite frontend and the Flask backend inside **one Verce
 | `DATA_GOV_LIVE_LOOKUP_RETRIES` | `3` |
 | `DATA_GOV_MIN_INTERVAL_SECONDS` | `0.15` |
 | `LOG_LEVEL` | `INFO` |
-| `FRONTEND_URL` | *(Optional on single-project Vercel — leave empty unless allowing additional custom origins; preview/production `VERCEL_URL` origins and same-origin requests are handled cleanly)* |
+| `FRONTEND_URL` | *(Optional with same-origin Vercel Services routing — leave empty unless allowing additional custom origins; preview/production `VERCEL_URL` origins and same-origin requests are handled cleanly)* |
 
-> **Frontend Routing Note:** [`frontend/src/services/api.js`](frontend/src/services/api.js) automatically targets same-origin `/api/v1` on any deployed non-localhost domain when `VITE_API_URL` is unset (so no `VITE_API_URL` setup is needed for single-project Vercel deployments, while explicit `VITE_API_URL` overrides remain supported).
+> **Frontend Routing Note:** [`frontend/src/services/api.js`](frontend/src/services/api.js) automatically targets same-origin `/api/v1` on any deployed non-localhost domain when `VITE_API_URL` is unset (so no `VITE_API_URL` setup is needed for Vercel Services deployments, while explicit `VITE_API_URL` overrides remain supported).
 >
 > **Vercel Platform Limit Note:** Vercel Functions enforce a `4.5 MB` HTTP request body limit. Public single and bulk verification requests (up to 250 identifiers JSON) are well under `50 KB`; large administrative `.csv`/`.xlsx` dataset uploads (`>4.5 MB`) would require direct WSGI hosting such as Render or Koyeb.
 

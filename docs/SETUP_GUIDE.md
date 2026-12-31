@@ -97,11 +97,11 @@ npm run build
 
 ## 6. Production Deployment Settings (Vercel Full-Stack / Koyeb / Render)
 
-### Single-Project Vercel Deployment (React/Vite + Python Flask)
+### Full-Stack Vercel Services Deployment (React/Vite + Python Flask)
 - **GitHub Repository / Branch:** `https://github.com/Thirumugilathavan/CIIN-CHECKER` · `feature/data-integration-dashboard`
-- **Root Directory:** `.` (repository root; Vercel reads [`vercel.json`](../vercel.json), root [`requirements.txt`](../requirements.txt), [`/.python-version`](../.python-version) `3.12`, and [`api/index.py`](../api/index.py))
+- **Root Directory:** `.` (repository root; Vercel reads [`vercel.json`](../vercel.json) configuring `services.frontend` at `frontend/` and `services.backend` at `backend/` with `entrypoint: "run.py"`, [`backend/requirements.txt`](../backend/requirements.txt), and [`backend/.python-version`](../backend/.python-version) `3.12`)
 - **Plan:** Vercel Hobby (Free)
-- **Build & Routing (`vercel.json`):** `cd frontend && npm ci` → `cd frontend && npm run build` → `frontend/dist`; `/api/(.*)` → `/api/index`; `maxDuration: 60`
+- **Build & Routing (`vercel.json`):** `frontend` (`npm ci` → `npm run build` → `dist`), `backend` (`framework: "flask"`, `entrypoint: "run.py"`, `maxDuration: 60`); top-level rewrites `/api/(.*)` → `{ "service": "backend" }` and SPA routes → `{ "service": "frontend", "path": "/index.html" }`
 - **Database Connection:** Set `DATABASE_URL` to your existing Render `cin-checker-db` External Database URL (`sslmode=require` and `NullPool` applied automatically on `VERCEL=1`). Do **not** run automatic migrations during Vercel cold starts or builds.
 - **Required Env Vars:** `FLASK_ENV=production`, `DATABASE_URL`, `SECRET_KEY`, `DATA_GOV_API_KEY`, `DATA_GOV_API_BASE_URL=https://api.data.gov.in/resource/4dbe5667-7b6b-41d7-82af-211562424d9a`, `COMPANY_BULK_IMPORT_ENABLED=false`, `ADMIN_IMPORT_TOKEN`, `BULK_VALIDATE_LIVE_CIN_LIMIT=25`, `DATA_GOV_LIVE_LOOKUP_TIMEOUT=15`, `DATA_GOV_LIVE_LOOKUP_RETRIES=3`, `DATA_GOV_MIN_INTERVAL_SECONDS=0.15`, `LOG_LEVEL=INFO`.
 
